@@ -137,7 +137,14 @@ void main() {
         answer = (status, '');
         answerBytes = [...utf8.encode('data: '), 0xff, 0xfe, 10, 10];
         final (out, _) = await ask('[{"role":"user","content":"hi"}]');
-        expect(out, isA<StoppedPartway<ModelReply>>());
+        expect(
+          out,
+          isA<StoppedPartway<ModelReply>>().having(
+            (s) => s.why,
+            'why',
+            'chatgpt: a reply that is not UTF-8',
+          ),
+        );
 
         answerBytes = null;
         answer = (

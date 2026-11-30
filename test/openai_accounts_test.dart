@@ -19,7 +19,9 @@ void main() {
 
     expect(
       reply,
-      isA<TokenRefused>().having((r) => r.signInAgain, 'signInAgain', false),
+      isA<TokenRefused>()
+          .having((r) => r.code, 'code', 'unreadable')
+          .having((r) => r.signInAgain, 'signInAgain', false),
     );
   });
 }

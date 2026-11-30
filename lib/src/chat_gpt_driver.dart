@@ -156,13 +156,24 @@ final class ChatGptDriver {
         await socket.close();
         return;
       }
-      final outcome = await _ask(
-        call.signIn,
-        call.model,
-        call.systemPrompt,
-        call.request,
-        (piece) => _write(socket, Reported(piece)),
-      );
+      Outcome<ModelReply> outcome;
+      try {
+        outcome = await _ask(
+          call.signIn,
+          call.model,
+          call.systemPrompt,
+          call.request,
+          (piece) => _write(socket, Reported(piece)),
+        );
+      } on Exception catch (e) {
+        // Every caller is answered, whatever _ask failed to turn into an
+        // outcome. The request may have left, so the plan may be spent.
+        _log('${call.signIn} ${call.model}: ${e.runtimeType}');
+        outcome = StoppedPartway(
+          why: 'chatgpt: the driver failed: ${e.runtimeType}',
+          done: null,
+        );
+      }
       _write(socket, Finished(outcome));
       await socket.close();
     } on SocketException {
