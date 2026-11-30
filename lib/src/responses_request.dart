@@ -9,8 +9,8 @@ import 'prompt_cache_key.dart';
 /// but the turns itself, so the model called is only ever the one decided.
 ///
 /// [request] takes one of two shapes:
-/// - a `{tools, turns}` [ModelRequest], from which `input` and `tools` are
-///   built, the same bytes for the same request every time, since a replay
+/// - a `{tools, turns}` [ModelRequest], from which `input` is built, tools
+///   and all, the same bytes for the same request every time, since a replay
 ///   is matched byte for byte;
 /// - a JSON array, the Responses `input` itself, spliced in as its own
 ///   bytes, as every request was before tools.

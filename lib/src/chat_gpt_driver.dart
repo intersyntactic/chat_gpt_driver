@@ -29,7 +29,7 @@ import 'sign_in_file.dart';
 /// writable by this process and no other.
 ///
 /// `request` is a `{tools, turns}` request, from which the driver builds
-/// the Responses API `input` and `tools`, or a JSON array that is the
+/// the Responses API `input`, tools and all, or a JSON array that is the
 /// `input` itself, sent as its exact bytes ([responsesBody]). The driver
 /// writes the rest of the body, so the model called is only ever the one
 /// decided. A reply that calls tools is a [ProposedToolCalls]: the driver

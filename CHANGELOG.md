@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.8
+
+- Named tools are sent. A `{tools, turns}` request no longer has a `tools` field: every tool is an `additional_tools` input item, as Codex sends them for every model on the plan. The offered tools are one item at the head of the input. The `namedTools` are listed by name in one `developer` message after it. Each `NamedToolsDefined` turn is an `additional_tools` item at its place, with those tools' full definitions. A live probe on 30 Nov showed that the model calls a tool defined partway through, and that appending such an item keeps the prompt cache for everything before it (2,304 cached tokens, the same as an exact repeat). A request with named tools used to be refused with `this driver does not send named tools yet`.
+- The cache key is now drawn from the input up to and including its first user message, not from the first item alone. The first item is now the offered tools, which many conversations share, so a key from it alone would put them all under one key.
+- A request without named tools sends its offered tools in the head item instead of the `tools` field. The model sees the same tools; the request bytes differ from 0.3.7's, so a replay recorded on 0.3.7 doesn't match byte for byte.
+
 ## 0.3.7
 
 - Every call now carries a cache key for its conversation, in the `session-id` header and as the body's `prompt_cache_key`, the way Codex sends both. Codex's source says ChatGPT uses `session-id` to send a call to the server that holds its prompt cache. Without it, a live probe on 30 Nov got 0 cached tokens on a 2,694-token call whose first 2,560 tokens had been sent 10 s earlier. A call names no conversation, so the key is a version 8 UUID from a SHA-256 of the model, the instructions and the first input item, which every call of one conversation shares. The same request still makes the same bytes. An input-array request's `input` is still spliced in as its own bytes; only the key is added beside it.
