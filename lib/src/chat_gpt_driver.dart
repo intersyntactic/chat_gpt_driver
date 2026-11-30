@@ -156,24 +156,13 @@ final class ChatGptDriver {
         await socket.close();
         return;
       }
-      Outcome<ModelReply> outcome;
-      try {
-        outcome = await _ask(
-          call.signIn,
-          call.model,
-          call.systemPrompt,
-          call.request,
-          (piece) => _write(socket, Reported(piece)),
-        );
-      } on Exception catch (e) {
-        // Every caller is answered, whatever _ask failed to turn into an
-        // outcome. The request may have left, so the plan may be spent.
-        _log('${call.signIn} ${call.model}: ${e.runtimeType}');
-        outcome = StoppedPartway(
-          why: 'chatgpt: the driver failed: ${e.runtimeType}',
-          done: null,
-        );
-      }
+      final outcome = await _ask(
+        call.signIn,
+        call.model,
+        call.systemPrompt,
+        call.request,
+        (piece) => _write(socket, Reported(piece)),
+      );
       _write(socket, Finished(outcome));
       await socket.close();
     } on SocketException {
@@ -203,6 +192,7 @@ final class ChatGptDriver {
     final file = _signIns[signIn];
     if (file == null) return NothingRan('no model sign-in $signIn');
     final ({String body, PromptCacheKey key}) built;
+    final AccessToken token;
     try {
       built = responsesBody(
         model,
@@ -210,15 +200,17 @@ final class ChatGptDriver {
         request,
         effort: _reasoningEffort,
       );
+      switch (await file.accessToken()) {
+        case Ran(:final output):
+          token = output;
+        case NothingRan(:final why) || StoppedPartway(:final why):
+          return NothingRan('$signIn: $why');
+      }
     } on FormatException catch (e) {
       return NothingRan(e.message);
-    }
-    final AccessToken token;
-    switch (await file.accessToken()) {
-      case Ran(:final output):
-        token = output;
-      case NothingRan(:final why) || StoppedPartway(:final why):
-        return NothingRan('$signIn: $why');
+    } on Exception catch (e) {
+      _log('$signIn $model: before sending: ${e.runtimeType}');
+      return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
     }
     final http = directHttpClient();
     try {
@@ -228,8 +220,9 @@ final class ChatGptDriver {
         built,
         report,
         '$signIn $model',
-        // Looked up beside the call, not after it; it never throws.
-        _contextWindow(http, signIn, model, token),
+        // Looked up beside the call on a client of its own, so the call's
+        // close cannot cut it off; it never throws an Exception.
+        _contextWindow(signIn, model, token),
       ).timeout(_limit);
     } on TimeoutException {
       return StoppedPartway(
@@ -248,6 +241,12 @@ final class ChatGptDriver {
       _log('$signIn $model: a reply that is not UTF-8');
       return const StoppedPartway(
         why: 'chatgpt: a reply that is not UTF-8',
+        done: null,
+      );
+    } on Exception catch (e) {
+      _log('$signIn $model: ${e.runtimeType}');
+      return StoppedPartway(
+        why: 'chatgpt: the driver failed: ${e.runtimeType}',
         done: null,
       );
     } finally {
@@ -277,14 +276,15 @@ final class ChatGptDriver {
   /// The plan's `context_window` for [model], from `GET /models` beside the
   /// endpoint: read once per sign-in and kept, and read again for a model
   /// not yet seen. Null when the plan does not list it or cannot be
-  /// reached, never a guess.
+  /// reached, never a guess. Its client is its own and closed only once it
+  /// is done, since the call beside it can end first.
   Future<int?> _contextWindow(
-    HttpClient http,
     ModelSignInName signIn,
     ModelName model,
     AccessToken token,
   ) async {
     if (_windows[signIn]?[model.value] case final known?) return known;
+    final http = directHttpClient();
     try {
       final request = await http
           .getUrl(_endpoint.resolve('models'))
@@ -323,6 +323,10 @@ final class ChatGptDriver {
       _log('$signIn: models: no answer in ${_modelsLimit.inSeconds}s');
     } on FormatException catch (e) {
       _log('$signIn: models: not JSON the driver reads: ${e.message}');
+    } on Exception catch (e) {
+      _log('$signIn: models: ${e.runtimeType}');
+    } finally {
+      http.close(force: true);
     }
     return null;
   }

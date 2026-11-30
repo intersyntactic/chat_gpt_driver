@@ -4,7 +4,8 @@
 
 - Every request now goes straight to OpenAI: the model call, the models lookup beside it, and the token refresh. dart:io's `HttpClient` reads `http_proxy` and `https_proxy` from the environment by default, so if either was set in the unit's environment, the access token and the rotating refresh token went through that proxy. Over https, a proxy saw only the host it was asked to connect to, unless the host trusted a certificate authority that let it read the traffic. There is no setting to choose a proxy: the route is not configurable.
 - A reply from OpenAI that is not UTF-8 now ends the call as `StoppedPartway` (`chatgpt: a reply that is not UTF-8`), and a token reply that is not UTF-8 is a `TokenRefused` with code `unreadable`. Both used to throw a `FormatException` that nothing caught: the caller got no answer, and an uncaught error at the top level stops the service.
-- Any other exception the call does not turn into an outcome now ends it as `StoppedPartway` (`chatgpt: the driver failed: <type>`), so every caller is answered and the service keeps running. Errors, which are bugs, are still not caught.
+- Any other exception in a call now ends it with an outcome, so every caller is answered and the service keeps running. Before anything is sent it is `NothingRan` (`<sign-in>: failed before sending: <type>`), and from the POST on it is `StoppedPartway` (`chatgpt: the driver failed: <type>`), since the plan may be spent. Errors, which are bugs, are still not caught.
+- The `/models` lookup beside a call has a client of its own. It used to share the call's client, and when a call ended early, closing that client could cut the lookup off. That lost the context window, and in a narrow case following a redirect it threw an Error nothing caught.
 
 ## 0.3.8
 

@@ -36,10 +36,13 @@ void main() {
   // What it answers `GET /v1/models` with, and how often it was asked.
   late (int, String) models;
   var modelLookups = 0;
+  // How long the fake waits before answering `GET /v1/models`.
+  var modelsDelay = Duration.zero;
 
   setUp(() async {
     seen.clear();
     modelLookups = 0;
+    modelsDelay = Duration.zero;
     answerBytes = null;
     models = (
       200,
@@ -55,6 +58,7 @@ void main() {
       // wire-ok: the fake routes by the path the driver asks for.
       if (request.uri.path == '/v1/models') {
         modelLookups++;
+        await Future<void>.delayed(modelsDelay);
         final (status, text) = models;
         request.response
           ..statusCode = status
@@ -130,6 +134,72 @@ void main() {
     );
     return (out ?? fail('hung up on'), [for (final p in reported) p.text]);
   }
+
+  test('a failure before sending is NothingRan, and nothing is sent', () async {
+    final throwing = await startDriver({
+      cam: SignInFile(
+        File('${dir.path}/throwing-chatgpt'),
+        ChatGptSignIn.fromTokens(
+          clientId: 'oaiapp_test',
+          hostId: 'h',
+          accessToken: 'a',
+          refreshToken: 'r',
+          idToken: null,
+          expiresIn: 3600,
+          earliestRefreshAt: null,
+          scopes: const [ChatGptSignIn.planScope],
+          now: DateTime.now(),
+        ),
+        refresh: (_) => throw Exception('refresh failed'),
+        // A day on, so a refresh is due.
+        now: () => DateTime.now().add(const Duration(days: 1)),
+      ),
+    }, endpoint: endpoint);
+    final (out, _) = await callOverSocket(
+      throwing,
+      cam,
+      gpt,
+      'You are Cam.',
+      '[{"role":"user","content":"hi"}]',
+    );
+    expect(
+      out,
+      isA<NothingRan>().having(
+        (n) => n.why,
+        'why',
+        '$cam: failed before sending: _Exception',
+      ),
+    );
+    expect(seen, isEmpty);
+  });
+
+  test(
+    'a call that fails does not cut off the models lookup beside it',
+    () async {
+      // The lookup is still waiting when the call has failed and closed.
+      modelsDelay = const Duration(milliseconds: 300);
+      answer = (500, '{}');
+      final (failed, _) = await ask('[{"role":"user","content":"hi"}]');
+      expect(failed, isA<StoppedPartway<ModelReply>>());
+
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      answer = (
+        200,
+        sse([
+          {
+            'type': 'response.completed',
+            'response': {
+              'output': [message('OK')],
+            },
+          },
+        ]),
+      );
+      final (out, _) = await ask('[{"role":"user","content":"hi"}]');
+      // Kept from the first lookup, which finished: no second lookup.
+      expect(out, isA<Ran<ModelReply>>());
+      expect(modelLookups, 1);
+    },
+  );
 
   group('a reply that is not UTF-8 stops the call, not the driver:', () {
     for (final (name, status) in [('streamed', 200), ('error', 500)]) {
