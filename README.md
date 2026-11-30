@@ -23,6 +23,7 @@ driver writes the whole body, so the model is only ever the one decided.
 
   ```
   {"model":…,"instructions":…,"store":false,"stream":true,
+   "prompt_cache_key":…,
    "include":["reasoning.encrypted_content"],
    "reasoning":{"effort":…},
    "tools":[{"type":"function","name":…,"description":…,"parameters":…,"strict":false}],
@@ -42,7 +43,7 @@ driver writes the whole body, so the model is only ever the one decided.
   needs every property required, which the vocabulary doesn't enforce.
 - **A JSON array** is the `input` itself, the shape every request had
   before tools, spliced into
-  `{"model":…,"instructions":…,"store":false,"stream":true,"input":<request>}`
+  `{"model":…,"instructions":…,"store":false,"stream":true,"prompt_cache_key":…,"input":<request>}`
   as its own bytes, so a hash of what the airlock approved is a hash of
   what was sent.
 
@@ -51,9 +52,17 @@ that isn't a list of items) is `NothingRan` without calling.
 
 - **The system prompt is `instructions`.** The plan rejects a system-role
   input item.
-- **Nothing else is sent.** Not `max_output_tokens` (the plan refuses it),
-  not a cache key. Measured in enspyrco/intersyntactic, "Reply with OK."
-  and "Hi" are 15 input tokens: nothing is added above the system prompt.
+- **One cache key per conversation.** ChatGPT sends a call to the server
+  holding its prompt cache by the `session-id` header, so without one
+  every call starts cold. A call names no conversation, so the key is a
+  UUID drawn from a SHA-256 of the model, the instructions and the first
+  input item, which every call of one conversation shares. It goes in
+  the `session-id` header and as `prompt_cache_key`, as Codex sends
+  both. Two conversations that start alike share a key, which costs
+  nothing: their prefixes match, so their cache does too.
+- **Nothing else is sent.** Not `max_output_tokens` (the plan refuses
+  it). Measured in enspyrco/intersyntactic, "Reply with OK." and "Hi"
+  are 15 input tokens: nothing is added above the system prompt.
 - **Streaming.** Each `response.output_text.delta` is reported as
   `ReplyArriving`. On `response.completed` the reply is built from its
   output items or, when it lists none (it may with `store: false`), from
@@ -89,9 +98,11 @@ that isn't a list of items) is `NothingRan` without calling.
   `chatgpt: HTTP 429: subscription_sharing_usage_limit_exceeded: …`.
 - **Ten minutes** at most per call.
 
-Over HTTP a growing conversation barely hits the prompt cache;
-enspyrco/intersyntactic fixed that with one WebSocket per conversation. Not
-here yet: port it if a plan's allowance starts to run out.
+Over HTTP with no `session-id`, a growing conversation barely hit the
+prompt cache; enspyrco/intersyntactic fixed that with one WebSocket per
+conversation, which also keeps each call on one server. The cache key
+asks for the same thing over HTTP. Port the WebSocket only if cached
+tokens stay low with the key sent.
 
 ## Sign-ins
 
