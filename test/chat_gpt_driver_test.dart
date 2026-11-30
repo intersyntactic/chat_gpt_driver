@@ -519,21 +519,25 @@ void main() {
             'stream': true,
             'prompt_cache_key': seen[0].headers['session-id'],
             'include': ['reasoning.encrypted_content'],
-            'tools': [
-              {
-                'type': 'function',
-                'name': 'fetch_page',
-                'description': 'Fetch one page.',
-                'parameters': {
-                  'type': 'object',
-                  'properties': {
-                    'url': {'type': 'string'},
-                  },
-                },
-                'strict': false,
-              },
-            ],
             'input': [
+              {
+                'type': 'additional_tools',
+                'role': 'developer',
+                'tools': [
+                  {
+                    'type': 'function',
+                    'name': 'fetch_page',
+                    'description': 'Fetch one page.',
+                    'parameters': {
+                      'type': 'object',
+                      'properties': {
+                        'url': {'type': 'string'},
+                      },
+                    },
+                    'strict': false,
+                  },
+                ],
+              },
               {'role': 'user', 'content': 'Hi'},
               {'role': 'assistant', 'content': 'Hello'},
             ],
@@ -566,21 +570,89 @@ void main() {
       }
     });
 
-    test('refuses named tools before anything is sent', () async {
-      final request = ModelRequest(
-        tools: const [],
-        namedTools: [fetchPage],
-        turns: [
-          const UserSaid('Hi'),
-          NamedToolsDefined([fetchPage.name]),
-        ],
-      ).encode();
-      final (out, _) = await ask(request);
-      expect(
-        (out as NothingRan).why,
-        contains('this driver does not send named tools yet'),
+    test('tells named tools by name up front, and defines them where the '
+        'turns say, leaving every earlier item as it was', () async {
+      answer = (200, sse([completed('OK', usage)]));
+      final readFile = OfferedTool(
+        name: ToolName.parse('read_file')!,
+        description: 'Read one file.',
+        inputSchema: JsonObject.of({'type': 'object'}),
       );
-      expect(seen, isEmpty);
+      final before = [const UserSaid('Hi'), const AgentSaid('Hello')];
+      final after = [
+        ...before,
+        const UserSaid('Fetch it'),
+        NamedToolsDefined([fetchPage.name]),
+      ];
+      String named(List<ModelTurn> turns) => ModelRequest(
+        tools: [readFile],
+        namedTools: [fetchPage],
+        turns: turns,
+      ).encode();
+      await ask(named(before));
+      await ask(named(after));
+      final first = bodyOf(seen[0]);
+      final second = bodyOf(seen[1]);
+      expect(second.containsKey('tools'), isFalse);
+      final input = second['input']! as List<Object?>; // cast-ok: test
+      expect(input, [
+        {
+          'type': 'additional_tools',
+          'role': 'developer',
+          'tools': [
+            {
+              'type': 'function',
+              'name': 'read_file',
+              'description': 'Read one file.',
+              'parameters': {'type': 'object'},
+              'strict': false,
+            },
+          ],
+        },
+        {
+          'role': 'developer',
+          'content':
+              'These tools exist but are not defined yet, so they cannot '
+              'be called until they are defined later in this '
+              'conversation: fetch_page.',
+        },
+        {'role': 'user', 'content': 'Hi'},
+        {'role': 'assistant', 'content': 'Hello'},
+        {'role': 'user', 'content': 'Fetch it'},
+        {
+          'type': 'additional_tools',
+          'role': 'developer',
+          'tools': [
+            {
+              'type': 'function',
+              'name': 'fetch_page',
+              'description': 'Fetch one page.',
+              'parameters': {
+                'type': 'object',
+                'properties': {
+                  'url': {'type': 'string'},
+                },
+              },
+              'strict': false,
+            },
+          ],
+        },
+      ]);
+      // The first call's input is where the second's starts, so the
+      // cache holds, and so does the key.
+      expect(input.sublist(0, 4), first['input']);
+      expect(seen[1].headers['session-id'], seen[0].headers['session-id']);
+    });
+
+    test('sends no tools at all when none are offered', () async {
+      answer = (200, sse([completed('OK', usage)]));
+      await ask(
+        ModelRequest(tools: const [], turns: [const UserSaid('Hi')]).encode(),
+      );
+      expect(bodyOf(seen.single).containsKey('tools'), isFalse);
+      expect(bodyOf(seen.single)['input'], [
+        {'role': 'user', 'content': 'Hi'},
+      ]);
     });
 
     test('proposes the calls, and sends them back as they came', () async {
@@ -656,7 +728,10 @@ void main() {
           ),
         ]),
       );
-      expect(bodyOf(seen.last)['input'], [
+      // Past the offered tools' item at the head.
+      final input =
+          bodyOf(seen.last)['input']! as List<Object?>; // cast-ok: test
+      expect(input.sublist(1), [
         {'role': 'user', 'content': 'Look it up'},
         reasoning,
         {
@@ -792,7 +867,7 @@ void main() {
         utf8.decode(seen[0].body),
         contains(
           '"include":["reasoning.encrypted_content"],'
-          '"reasoning":{"effort":"medium"},"tools":',
+          '"reasoning":{"effort":"medium"},"input":',
         ),
       );
       expect(bodyOf(seen[2]), isNot(contains('reasoning')));

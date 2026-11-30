@@ -9,8 +9,8 @@ import 'prompt_cache_key.dart';
 /// but the turns itself, so the model called is only ever the one decided.
 ///
 /// [request] takes one of two shapes:
-/// - a `{tools, turns}` [ModelRequest], from which `input` and `tools` are
-///   built, the same bytes for the same request every time, since a replay
+/// - a `{tools, turns}` [ModelRequest], from which `input` is built, tools
+///   and all, the same bytes for the same request every time, since a replay
 ///   is matched byte for byte;
 /// - a JSON array, the Responses `input` itself, spliced in as its own
 ///   bytes, as every request was before tools.
@@ -37,11 +37,7 @@ import 'prompt_cache_key.dart';
       'request is an empty input',
     ),
     final List<Object?> items when items.every((i) => i is Map) => () {
-      final key = PromptCacheKey.ofConversationStart(
-        model,
-        systemPrompt,
-        items.first,
-      );
+      final key = PromptCacheKey.ofConversation(model, systemPrompt, items);
       return (
         body:
             '{"model":${jsonEncode(model.value)},'
@@ -87,12 +83,11 @@ enum ReasoningEffort {
   if (request.turns.isEmpty) {
     throw const FormatException('request has no turns');
   }
-  // Dropping a named tool would hide it from the model without a word, so
-  // a request carrying one is refused until the driver can send them.
-  if (request.namedTools.isNotEmpty) {
-    throw const FormatException('this driver does not send named tools yet');
-  }
+  final named = {for (final t in request.namedTools) t.name: t};
   final input = [
+    if (request.tools.isNotEmpty) _toolsFromHere(request.tools),
+    if (request.namedTools.isNotEmpty)
+      _message('developer', namedToolsNote(request.namedTools)),
     for (final turn in request.turns)
       ...switch (turn) {
         UserSaid(:final text) => [_message('user', text)],
@@ -115,18 +110,13 @@ enum ReasoningEffort {
             'output': toolOutput(result),
           },
         ],
-        // Unreachable: a request defining named tools has some, and those
-        // are refused above.
-        NamedToolsDefined() => throw const FormatException(
-          'this driver does not send named tools yet',
-        ),
+        // ModelRequest admits only names still in namedTools here.
+        NamedToolsDefined(:final names) => [
+          _toolsFromHere([for (final n in names) named[n]!]),
+        ],
       },
   ];
-  final key = PromptCacheKey.ofConversationStart(
-    model,
-    systemPrompt,
-    input.firstOrNull,
-  );
+  final key = PromptCacheKey.ofConversation(model, systemPrompt, input);
   final body = jsonEncode({
     'model': model.value,
     'instructions': systemPrompt,
@@ -137,21 +127,35 @@ enum ReasoningEffort {
     // them to send back, and the model loses its reasoning at every call.
     'include': ['reasoning.encrypted_content'],
     if (effort != null) 'reasoning': {'effort': effort.name},
-    if (request.tools.isNotEmpty)
-      'tools': [
-        for (final tool in request.tools)
-          {
-            'type': 'function',
-            'name': tool.name.value,
-            'description': tool.description,
-            'parameters': tool.inputSchema.asUncheckedMap(),
-            'strict': false,
-          },
-      ],
     'input': input,
   });
   return (body: body, key: key);
 }
+
+/// An `additional_tools` item: [tools] can be called from this point in the
+/// input on, and nothing before it changes, so the cache holds. Offered
+/// tools are one at the head; there is no `tools` field, as in Codex for
+/// the plan's models.
+Map<String, Object?> _toolsFromHere(List<OfferedTool> tools) => {
+  'type': 'additional_tools',
+  'role': 'developer',
+  'tools': [
+    for (final tool in tools)
+      {
+        'type': 'function',
+        'name': tool.name.value,
+        'description': tool.description,
+        'parameters': tool.inputSchema.asUncheckedMap(),
+        'strict': false,
+      },
+  ],
+};
+
+/// The developer message that tells the model [namedTools] by name alone.
+String namedToolsNote(List<OfferedTool> namedTools) =>
+    'These tools exist but are not defined yet, so they cannot be called '
+    'until they are defined later in this conversation: '
+    '${[for (final t in namedTools) t.name.value].join(', ')}.';
 
 Map<String, Object?> _message(String role, String text) => {
   'role': role,

@@ -26,9 +26,23 @@ driver writes the whole body, so the model is only ever the one decided.
    "prompt_cache_key":…,
    "include":["reasoning.encrypted_content"],
    "reasoning":{"effort":…},
-   "tools":[{"type":"function","name":…,"description":…,"parameters":…,"strict":false}],
-   "input":[…]}
+   "input":[{"type":"additional_tools","role":"developer",
+             "tools":[{"type":"function","name":…,"description":…,"parameters":…,"strict":false}]},
+            …]}
   ```
+
+  **Tools are `additional_tools` input items, never a `tools` field**, as
+  Codex sends them for every model on the plan. An `additional_tools`
+  item makes its tools callable from that point in the input on, and
+  leaves everything before it unchanged. The offered `tools` are one such
+  item at the head. The `namedTools` come next, named in one `developer`
+  message ("These tools exist but are not defined yet, so they cannot be
+  called until they are defined later in this conversation: …"). Each
+  `NamedToolsDefined` turn is an `additional_tools` item with those
+  tools' full definitions, at its place in the turns. Measured live, an
+  appended `additional_tools` item keeps the prompt cache for everything
+  before it. A call to a tool not yet defined comes back as proposed,
+  like any other: the airlock decides.
 
   `UserSaid` and `AgentSaid` are `user` and `assistant` messages.
   `AgentCalledTools` is its continuation's reasoning items, as they came,
@@ -38,8 +52,8 @@ driver writes the whole body, so the model is only ever the one decided.
   with a line only the driver writes: `[tool ran]`, `[tool failed]` or
   `[refused by the airlock: nothing ran]`. A `function_call_output` has
   no error flag, and the first line is never the tool's own text, so a
-  fetched page that says "refused" can't pass as the airlock. `tools` is
-  left out when none are offered. `strict: false`, because strict mode
+  fetched page that says "refused" can't pass as the airlock. With no
+  tools offered there is no head item. `strict: false`, because strict mode
   needs every property required, which the vocabulary doesn't enforce.
 - **A JSON array** is the `input` itself, the shape every request had
   before tools, spliced into
@@ -55,8 +69,11 @@ that isn't a list of items) is `NothingRan` without calling.
 - **One cache key per conversation.** ChatGPT sends a call to the server
   holding its prompt cache by the `session-id` header, so without one
   every call starts cold. A call names no conversation, so the key is a
-  UUID drawn from a SHA-256 of the model, the instructions and the first
-  input item, which every call of one conversation shares. It goes in
+  UUID drawn from a SHA-256 of the model, the instructions and the input
+  up to and including its first user message, which every call of one
+  conversation shares. The items before that are tools and notes many
+  conversations share, so the user message is what tells them apart. It
+  goes in
   the `session-id` header and as `prompt_cache_key`, as Codex sends
   both. Two conversations that start alike share a key, which costs
   nothing: their prefixes match, so their cache does too.
