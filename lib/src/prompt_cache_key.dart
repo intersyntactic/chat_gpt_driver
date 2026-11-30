@@ -8,9 +8,11 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 /// `session-id` header, so without one each call lands somewhere cold.
 ///
 /// A call names no conversation, so the key is drawn from what every call
-/// of one conversation shares: the model, the instructions and the first
-/// input item. Two conversations that share all three share a key, which
-/// costs nothing: their prefixes are the same, so so is their cache.
+/// of one conversation shares: the model, the instructions and the input
+/// up to and including its first user message. The items before that are
+/// tools and notes that many conversations share, so the user message is
+/// what tells them apart. Two conversations that still match share a key,
+/// which costs nothing: their prefixes match, so their cache does too.
 final class PromptCacheKey {
   const PromptCacheKey._(this.value);
 
@@ -19,16 +21,22 @@ final class PromptCacheKey {
   final String value;
 
   /// The key for a conversation asked of [model] under [instructions] whose
-  /// input starts with [firstItem], null for an input with no items.
-  factory PromptCacheKey.ofConversationStart(
+  /// input, so far, is [input]. Only its opening counts, so the key stays
+  /// the same as the conversation grows.
+  factory PromptCacheKey.ofConversation(
     ModelName model,
     String instructions,
-    Object? firstItem,
+    List<Object?> input,
   ) {
+    final firstUser = input.indexWhere(
+      (item) =>
+          item is Map &&
+          item['role'] == 'user', // wire-ok: an input item's role
+    );
+    // With no user message, the first item is all that is sure to stay.
+    final opening = input.take(firstUser < 0 ? 1 : firstUser + 1).toList();
     final bytes = sha256
-        .convert(
-          utf8.encode(jsonEncode([model.value, instructions, firstItem])),
-        )
+        .convert(utf8.encode(jsonEncode([model.value, instructions, opening])))
         .bytes
         .sublist(0, 16);
     bytes[6] = (bytes[6] & 0x0f) | 0x80;
