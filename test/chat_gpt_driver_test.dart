@@ -31,6 +31,8 @@ void main() {
   final seen = <Seen>[];
   // What the fake answers: a status and a body.
   late (int, String) answer;
+  // When set, the body as these bytes instead, which need not be UTF-8.
+  List<int>? answerBytes;
   // What it answers `GET /v1/models` with, and how often it was asked.
   late (int, String) models;
   var modelLookups = 0;
@@ -38,6 +40,7 @@ void main() {
   setUp(() async {
     seen.clear();
     modelLookups = 0;
+    answerBytes = null;
     models = (
       200,
       jsonEncode({
@@ -65,9 +68,13 @@ void main() {
       request.headers.forEach((k, v) => headers[k] = v.join(','));
       seen.add((headers: headers, body: body));
       final (status, text) = answer;
-      request.response
-        ..statusCode = status
-        ..write(text);
+      request.response.statusCode = status;
+      switch (answerBytes) {
+        case final bytes?:
+          request.response.add(bytes);
+        case null:
+          request.response.write(text);
+      }
       await request.response.close();
     });
     dir = await Directory.systemTemp.createTemp('driver');
@@ -123,6 +130,32 @@ void main() {
     );
     return (out ?? fail('hung up on'), [for (final p in reported) p.text]);
   }
+
+  group('a reply that is not UTF-8 stops the call, not the driver:', () {
+    for (final (name, status) in [('streamed', 200), ('error', 500)]) {
+      test('$name reply', () async {
+        answer = (status, '');
+        answerBytes = [...utf8.encode('data: '), 0xff, 0xfe, 10, 10];
+        final (out, _) = await ask('[{"role":"user","content":"hi"}]');
+        expect(out, isA<StoppedPartway<ModelReply>>());
+
+        answerBytes = null;
+        answer = (
+          200,
+          sse([
+            {
+              'type': 'response.completed',
+              'response': {
+                'output': [message('still here')],
+              },
+            },
+          ]),
+        );
+        final (again, _) = await ask('[{"role":"user","content":"hi"}]');
+        expect(again, isA<Ran<ModelReply>>());
+      });
+    }
+  });
 
   test('sends the approved input as its own bytes, and nothing else', () async {
     answer = (

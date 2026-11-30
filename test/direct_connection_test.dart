@@ -38,7 +38,12 @@ void main() {
           'test/direct_connection_child.dart',
           'http://127.0.0.1:${openAi.port}',
         ],
+        // dart:io reads no_proxy before NO_PROXY and both before the proxy
+        // variables. An inherited NO_PROXY naming 127.0.0.1 would send the
+        // old code direct too, so the empty no_proxy keeps this test able
+        // to fail.
         environment: {
+          'no_proxy': '',
           'http_proxy': viaProxy,
           'HTTP_PROXY': viaProxy,
           'https_proxy': viaProxy,

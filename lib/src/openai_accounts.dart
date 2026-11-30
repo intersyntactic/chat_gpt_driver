@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:checked_json/checked_json.dart';
 
-import 'proxy_choice.dart';
+import 'direct_http_client.dart';
 
 /// OpenAI's sign-in server, where a code or a refresh token becomes tokens.
 final openAiTokenEndpoint = Uri.parse(
@@ -140,16 +140,14 @@ final class TokenRefused extends TokenReply {
   String toString() => '$description ($code)';
 }
 
-/// Posts [form], form-encoded, to [endpoint], the way [proxy] chooses,
-/// straight to OpenAI by default. A network failure is a [TokenRefused]
-/// that does not ask for a new sign-in.
+/// Posts [form], form-encoded, straight to [endpoint]. A network failure is
+/// a [TokenRefused] that does not ask for a new sign-in.
 Future<TokenReply> requestTokens(
   Map<String, String> form, {
   Uri? endpoint,
   Duration timeout = const Duration(seconds: 30),
-  ChoosesProxy proxy = connectDirectly,
 }) async {
-  final http = httpClientChoosingProxy(proxy);
+  final http = directHttpClient();
   try {
     final request = await http
         .postUrl(endpoint ?? openAiTokenEndpoint)
@@ -173,6 +171,12 @@ Future<TokenReply> requestTokens(
     return const TokenRefused(
       'network',
       'OpenAI did not answer in time',
+      signInAgain: false,
+    );
+  } on FormatException {
+    return const TokenRefused(
+      'unreadable',
+      'OpenAI answered with bytes that are not UTF-8',
       signInAgain: false,
     );
   } finally {

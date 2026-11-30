@@ -2,7 +2,8 @@
 
 ## 0.3.9
 
-- Every request now goes straight to OpenAI: the model call, the models lookup beside it, and the token refresh. dart:io's `HttpClient` reads `http_proxy` and `https_proxy` from the environment by default, so if either was set in the unit's environment, the access token and the rotating refresh token went through that proxy. Over https, a proxy saw only the host it was asked to connect to, unless the host trusted a certificate authority that let it read the traffic. `ChatGptDriver.start` and `requestTokens` take a `proxy` choice, `connectDirectly` by default.
+- Every request now goes straight to OpenAI: the model call, the models lookup beside it, and the token refresh. dart:io's `HttpClient` reads `http_proxy` and `https_proxy` from the environment by default, so if either was set in the unit's environment, the access token and the rotating refresh token went through that proxy. Over https, a proxy saw only the host it was asked to connect to, unless the host trusted a certificate authority that let it read the traffic. There is no setting to choose a proxy: the route is not configurable.
+- A reply from OpenAI that is not UTF-8 now ends the call as `StoppedPartway` (`chatgpt: a reply that is not UTF-8`), and a token reply that is not UTF-8 is a `TokenRefused` with code `unreadable`. Both used to throw a `FormatException` that nothing caught: the caller got no answer, and an uncaught error at the top level stops the service.
 
 ## 0.3.8
 
