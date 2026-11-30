@@ -19,7 +19,7 @@ analyzer:
 # legacy system `dart analyze` itself warns is deprecated.
 plugins:
   is_lint_rules:
-    version: ^0.1.0
+    version: ^0.1.4
     diagnostics:
       no_dynamic: true
       no_cast_from_untyped: true
