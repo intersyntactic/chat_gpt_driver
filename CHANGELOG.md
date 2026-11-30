@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- Every request now goes straight to OpenAI: the model call, the models lookup beside it, and the token refresh. dart:io's `HttpClient` reads `http_proxy` and `https_proxy` from the environment by default, so if either was set in the unit's environment, the access token and the rotating refresh token went through that proxy. Over https, a proxy saw only the host it was asked to connect to, unless the host trusted a certificate authority that let it read the traffic. `ChatGptDriver.start` and `requestTokens` take a `proxy` choice, `connectDirectly` by default.
+
 ## 0.3.8
 
 - Named tools are sent. A `{tools, turns}` request no longer has a `tools` field: every tool is an `additional_tools` input item, as Codex sends them for every model on the plan. The offered tools are one item at the head of the input. The `namedTools` are listed by name in one `developer` message after it. Each `NamedToolsDefined` turn is an `additional_tools` item at its place, with those tools' full definitions. A live probe on 30 Nov showed that the model calls a tool defined partway through, and that appending such an item keeps the prompt cache for everything before it (2,304 cached tokens, the same as an exact repeat). A request with named tools used to be refused with `this driver does not send named tools yet`.

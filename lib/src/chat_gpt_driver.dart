@@ -9,6 +9,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 import 'prompt_cache_key.dart';
+import 'proxy_choice.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
 import 'sign_in_file.dart';
@@ -38,6 +39,7 @@ final class ChatGptDriver {
   ChatGptDriver._(
     this._signIns,
     this._endpoint,
+    this._proxy,
     this._limit,
     this._reasoningEffort,
     this._log,
@@ -47,7 +49,8 @@ final class ChatGptDriver {
   );
 
   /// Listens on [socket] for the user [caller] alone, asking the model as
-  /// the sign-ins in [signIns] at [endpoint], the Responses API by default.
+  /// the sign-ins in [signIns] at [endpoint], the Responses API by default,
+  /// reached the way [proxy] chooses, directly by default.
   /// [limit] is how long one call may run; [reasoningEffort], when given,
   /// is asked of every `{tools, turns}` call; [socketUserReader] reads each
   /// caller's user from the kernel, the running kernel's by default. A
@@ -57,6 +60,7 @@ final class ChatGptDriver {
     required UserId caller,
     required File socket,
     Uri? endpoint,
+    ChoosesProxy proxy = connectDirectly,
     Duration limit = const Duration(minutes: 10),
     ReasoningEffort? reasoningEffort,
     void Function(String line)? log,
@@ -65,6 +69,7 @@ final class ChatGptDriver {
     final driver = ChatGptDriver._(
       Map.unmodifiable(signIns),
       endpoint ?? Uri.parse('https://api.openai.com/v1/responses'),
+      proxy,
       limit,
       reasoningEffort,
       log ?? _silent,
@@ -78,6 +83,7 @@ final class ChatGptDriver {
 
   final Map<ModelSignInName, SignInFile> _signIns;
   final Uri _endpoint;
+  final ChoosesProxy _proxy;
 
   /// How long one call may run before it is abandoned.
   final Duration _limit;
@@ -207,7 +213,7 @@ final class ChatGptDriver {
       case NothingRan(:final why) || StoppedPartway(:final why):
         return NothingRan('$signIn: $why');
     }
-    final http = HttpClient();
+    final http = httpClientChoosingProxy(_proxy);
     try {
       return await _call(
         http,

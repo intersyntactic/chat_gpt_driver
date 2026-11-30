@@ -207,6 +207,10 @@ group-writable. (`UMask=0077` would leave the airlock unable to connect.)
 Run one instance per state directory: refreshes are one at a time within a
 process, not across processes.
 
+Every request goes straight to OpenAI. `http_proxy` and `https_proxy` in
+the unit's environment are ignored, so nothing that starts the driver can
+route its tokens through another host.
+
 At start it loads the sign-ins and prints one line:
 
 ```
