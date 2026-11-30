@@ -31,13 +31,19 @@ void main() {
   final seen = <Seen>[];
   // What the fake answers: a status and a body.
   late (int, String) answer;
+  // When set, the body as these bytes instead, which need not be UTF-8.
+  List<int>? answerBytes;
   // What it answers `GET /v1/models` with, and how often it was asked.
   late (int, String) models;
   var modelLookups = 0;
+  // How long the fake waits before answering `GET /v1/models`.
+  var modelsDelay = Duration.zero;
 
   setUp(() async {
     seen.clear();
     modelLookups = 0;
+    modelsDelay = Duration.zero;
+    answerBytes = null;
     models = (
       200,
       jsonEncode({
@@ -52,6 +58,7 @@ void main() {
       // wire-ok: the fake routes by the path the driver asks for.
       if (request.uri.path == '/v1/models') {
         modelLookups++;
+        await Future<void>.delayed(modelsDelay);
         final (status, text) = models;
         request.response
           ..statusCode = status
@@ -65,9 +72,13 @@ void main() {
       request.headers.forEach((k, v) => headers[k] = v.join(','));
       seen.add((headers: headers, body: body));
       final (status, text) = answer;
-      request.response
-        ..statusCode = status
-        ..write(text);
+      request.response.statusCode = status;
+      switch (answerBytes) {
+        case final bytes?:
+          request.response.add(bytes);
+        case null:
+          request.response.write(text);
+      }
       await request.response.close();
     });
     dir = await Directory.systemTemp.createTemp('driver');
@@ -123,6 +134,105 @@ void main() {
     );
     return (out ?? fail('hung up on'), [for (final p in reported) p.text]);
   }
+
+  test('a failure before sending is NothingRan, and nothing is sent', () async {
+    final throwing = await startDriver({
+      cam: SignInFile(
+        File('${dir.path}/throwing-chatgpt'),
+        ChatGptSignIn.fromTokens(
+          clientId: 'oaiapp_test',
+          hostId: 'h',
+          accessToken: 'a',
+          refreshToken: 'r',
+          idToken: null,
+          expiresIn: 3600,
+          earliestRefreshAt: null,
+          scopes: const [ChatGptSignIn.planScope],
+          now: DateTime.now(),
+        ),
+        refresh: (_) => throw Exception('refresh failed'),
+        // A day on, so a refresh is due.
+        now: () => DateTime.now().add(const Duration(days: 1)),
+      ),
+    }, endpoint: endpoint);
+    final (out, _) = await callOverSocket(
+      throwing,
+      cam,
+      gpt,
+      'You are Cam.',
+      '[{"role":"user","content":"hi"}]',
+    );
+    expect(
+      out,
+      isA<NothingRan>().having(
+        (n) => n.why,
+        'why',
+        '$cam: failed before sending: _Exception',
+      ),
+    );
+    expect(seen, isEmpty);
+  });
+
+  test(
+    'a call that fails does not cut off the models lookup beside it',
+    () async {
+      // The lookup is still waiting when the call has failed and closed.
+      modelsDelay = const Duration(milliseconds: 300);
+      answer = (500, '{}');
+      final (failed, _) = await ask('[{"role":"user","content":"hi"}]');
+      expect(failed, isA<StoppedPartway<ModelReply>>());
+
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      answer = (
+        200,
+        sse([
+          {
+            'type': 'response.completed',
+            'response': {
+              'output': [message('OK')],
+            },
+          },
+        ]),
+      );
+      final (out, _) = await ask('[{"role":"user","content":"hi"}]');
+      // Kept from the first lookup, which finished: no second lookup.
+      expect(out, isA<Ran<ModelReply>>());
+      expect(modelLookups, 1);
+    },
+  );
+
+  group('a reply that is not UTF-8 stops the call, not the driver:', () {
+    for (final (name, status) in [('streamed', 200), ('error', 500)]) {
+      test('$name reply', () async {
+        answer = (status, '');
+        answerBytes = [...utf8.encode('data: '), 0xff, 0xfe, 10, 10];
+        final (out, _) = await ask('[{"role":"user","content":"hi"}]');
+        expect(
+          out,
+          isA<StoppedPartway<ModelReply>>().having(
+            (s) => s.why,
+            'why',
+            'chatgpt: a reply that is not UTF-8',
+          ),
+        );
+
+        answerBytes = null;
+        answer = (
+          200,
+          sse([
+            {
+              'type': 'response.completed',
+              'response': {
+                'output': [message('still here')],
+              },
+            },
+          ]),
+        );
+        final (again, _) = await ask('[{"role":"user","content":"hi"}]');
+        expect(again, isA<Ran<ModelReply>>());
+      });
+    }
+  });
 
   test('sends the approved input as its own bytes, and nothing else', () async {
     answer = (

@@ -8,6 +8,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
+import 'direct_http_client.dart';
 import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
@@ -47,7 +48,8 @@ final class ChatGptDriver {
   );
 
   /// Listens on [socket] for the user [caller] alone, asking the model as
-  /// the sign-ins in [signIns] at [endpoint], the Responses API by default.
+  /// the sign-ins in [signIns] at [endpoint], the Responses API by default,
+  /// always reached directly, never through a proxy.
   /// [limit] is how long one call may run; [reasoningEffort], when given,
   /// is asked of every `{tools, turns}` call; [socketUserReader] reads each
   /// caller's user from the kernel, the running kernel's by default. A
@@ -190,6 +192,7 @@ final class ChatGptDriver {
     final file = _signIns[signIn];
     if (file == null) return NothingRan('no model sign-in $signIn');
     final ({String body, PromptCacheKey key}) built;
+    final AccessToken token;
     try {
       built = responsesBody(
         model,
@@ -197,17 +200,19 @@ final class ChatGptDriver {
         request,
         effort: _reasoningEffort,
       );
+      switch (await file.accessToken()) {
+        case Ran(:final output):
+          token = output;
+        case NothingRan(:final why) || StoppedPartway(:final why):
+          return NothingRan('$signIn: $why');
+      }
     } on FormatException catch (e) {
       return NothingRan(e.message);
+    } on Exception catch (e) {
+      _log('$signIn $model: before sending: ${e.runtimeType}');
+      return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
     }
-    final AccessToken token;
-    switch (await file.accessToken()) {
-      case Ran(:final output):
-        token = output;
-      case NothingRan(:final why) || StoppedPartway(:final why):
-        return NothingRan('$signIn: $why');
-    }
-    final http = HttpClient();
+    final http = directHttpClient();
     try {
       return await _call(
         http,
@@ -215,8 +220,9 @@ final class ChatGptDriver {
         built,
         report,
         '$signIn $model',
-        // Looked up beside the call, not after it; it never throws.
-        _contextWindow(http, signIn, model, token),
+        // Looked up beside the call on a client of its own, so the call's
+        // close cannot cut it off; it never throws an Exception.
+        _contextWindow(signIn, model, token),
       ).timeout(_limit);
     } on TimeoutException {
       return StoppedPartway(
@@ -227,6 +233,20 @@ final class ChatGptDriver {
       _log('$signIn $model: $e');
       return StoppedPartway(
         why: 'lost ChatGPT mid-call: ${e.runtimeType}',
+        done: null,
+      );
+    } on FormatException {
+      // Every JSON read in the call handles its own; this is a body that is
+      // not UTF-8.
+      _log('$signIn $model: a reply that is not UTF-8');
+      return const StoppedPartway(
+        why: 'chatgpt: a reply that is not UTF-8',
+        done: null,
+      );
+    } on Exception catch (e) {
+      _log('$signIn $model: ${e.runtimeType}');
+      return StoppedPartway(
+        why: 'chatgpt: the driver failed: ${e.runtimeType}',
         done: null,
       );
     } finally {
@@ -256,14 +276,15 @@ final class ChatGptDriver {
   /// The plan's `context_window` for [model], from `GET /models` beside the
   /// endpoint: read once per sign-in and kept, and read again for a model
   /// not yet seen. Null when the plan does not list it or cannot be
-  /// reached, never a guess.
+  /// reached, never a guess. Its client is its own and closed only once it
+  /// is done, since the call beside it can end first.
   Future<int?> _contextWindow(
-    HttpClient http,
     ModelSignInName signIn,
     ModelName model,
     AccessToken token,
   ) async {
     if (_windows[signIn]?[model.value] case final known?) return known;
+    final http = directHttpClient();
     try {
       final request = await http
           .getUrl(_endpoint.resolve('models'))
@@ -302,6 +323,10 @@ final class ChatGptDriver {
       _log('$signIn: models: no answer in ${_modelsLimit.inSeconds}s');
     } on FormatException catch (e) {
       _log('$signIn: models: not JSON the driver reads: ${e.message}');
+    } on Exception catch (e) {
+      _log('$signIn: models: ${e.runtimeType}');
+    } finally {
+      http.close(force: true);
     }
     return null;
   }
