@@ -8,6 +8,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
+import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
 import 'sign_in_file.dart';
@@ -188,9 +189,9 @@ final class ChatGptDriver {
   ) async {
     final file = _signIns[signIn];
     if (file == null) return NothingRan('no model sign-in $signIn');
-    final String body;
+    final ({String body, PromptCacheKey key}) built;
     try {
-      body = responsesBody(
+      built = responsesBody(
         model,
         systemPrompt,
         request,
@@ -211,7 +212,7 @@ final class ChatGptDriver {
       return await _call(
         http,
         token,
-        body,
+        built,
         report,
         '$signIn $model',
         // Looked up beside the call, not after it; it never throws.
@@ -313,7 +314,7 @@ final class ChatGptDriver {
   Future<Outcome<ModelReply>> _call(
     HttpClient http,
     AccessToken token,
-    String body,
+    ({String body, PromptCacheKey key}) built,
     void Function(ReplyArriving piece) report,
     String call,
     Future<int?> contextWindow,
@@ -322,8 +323,9 @@ final class ChatGptDriver {
     request.headers
       ..contentType = ContentType.json
       ..set(HttpHeaders.authorizationHeader, 'Bearer ${token.value}')
-      ..set(HttpHeaders.acceptHeader, 'text/event-stream');
-    request.add(utf8.encode(body));
+      ..set(HttpHeaders.acceptHeader, 'text/event-stream')
+      ..set('session-id', built.key.value);
+    request.add(utf8.encode(built.body));
     final response = await request.close();
     if (response.statusCode != 200) {
       final text = await utf8.decoder.bind(response).join();

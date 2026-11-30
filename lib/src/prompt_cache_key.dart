@@ -1,0 +1,46 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+
+/// The key that sends every call of one conversation to the server holding
+/// that conversation's prompt cache. ChatGPT routes a call by its
+/// `session-id` header, so without one each call lands somewhere cold.
+///
+/// A call names no conversation, so the key is drawn from what every call
+/// of one conversation shares: the model, the instructions and the first
+/// input item. Two conversations that share all three share a key, which
+/// costs nothing: their prefixes are the same, so so is their cache.
+final class PromptCacheKey {
+  const PromptCacheKey._(this.value);
+
+  /// A UUID in form (version 8, its bits taken from a SHA-256), since
+  /// ChatGPT's own client sends a UUID here.
+  final String value;
+
+  /// The key for a conversation asked of [model] under [instructions] whose
+  /// input starts with [firstItem], null for an input with no items.
+  factory PromptCacheKey.ofConversationStart(
+    ModelName model,
+    String instructions,
+    Object? firstItem,
+  ) {
+    final bytes = sha256
+        .convert(
+          utf8.encode(jsonEncode([model.value, instructions, firstItem])),
+        )
+        .bytes
+        .sublist(0, 16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')]
+        .join();
+    return PromptCacheKey._(
+      '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}',
+    );
+  }
+
+  @override
+  String toString() => value;
+}

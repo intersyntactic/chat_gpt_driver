@@ -14,6 +14,11 @@ import 'start_driver.dart';
 final cam = ModelSignInName.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
 
+/// A version 8 UUID, the form of a prompt cache key.
+final uuid = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+);
+
 /// What the fake Responses API saw of one request.
 typedef Seen = ({Map<String, String> headers, List<int> body});
 
@@ -135,15 +140,42 @@ void main() {
     const input = ' [ {"role":"user", "content":"Hi \\u00e9 ü"}\r\n] ';
     final (out, _) = await ask(input);
     expect((out as Ran<ModelReply>).output.text, 'OK');
+    final key = seen.single.headers['session-id'];
+    expect(key, matches(uuid));
     expect(
       seen.single.body,
       utf8.encode(
         '{"model":"gpt-6.1-sol","instructions":"You are Cam.",'
-        '"store":false,"stream":true,"input":$input}',
+        '"store":false,"stream":true,"prompt_cache_key":"$key",'
+        '"input":$input}',
       ),
     );
     expect(seen.single.headers['authorization'], 'Bearer the-access-token');
     expect(seen.single.headers['accept'], 'text/event-stream');
+  });
+
+  test('keeps an input array\'s cache key as items are appended', () async {
+    answer = (
+      200,
+      sse([
+        {
+          'type': 'response.completed',
+          'response': {
+            'output': [message('OK')],
+          },
+        },
+      ]),
+    );
+    await ask('[{"role":"user","content":"Hi"}]');
+    await ask(
+      '[{"role":"user","content":"Hi"},'
+      '{"role":"assistant","content":"OK"},'
+      '{"role":"user","content":"More"}]',
+    );
+    await ask('[{"role":"user","content":"Bye"}]');
+    final keys = [for (final s in seen) s.headers['session-id']];
+    expect(keys[1], keys[0]);
+    expect(keys[2], isNot(keys[0]));
   });
 
   test('streams each delta, and the completed text is the reply', () async {
@@ -485,6 +517,7 @@ void main() {
             'instructions': 'You are Cam.',
             'store': false,
             'stream': true,
+            'prompt_cache_key': seen[0].headers['session-id'],
             'include': ['reasoning.encrypted_content'],
             'tools': [
               {
@@ -508,6 +541,30 @@ void main() {
         );
       },
     );
+
+    test('gives every call of one conversation the same cache key, and '
+        'another conversation another', () async {
+      answer = (200, sse([completed('OK', usage)]));
+      await ask(requestOf([const UserSaid('Hi')]));
+      await ask(
+        requestOf([
+          const UserSaid('Hi'),
+          const AgentSaid('Hello'),
+          const UserSaid('And again'),
+        ]),
+      );
+      await ask(requestOf([const UserSaid('Something else')]));
+      await ask(requestOf([const UserSaid('Hi')]), systemPrompt: 'Other.');
+      final keys = [for (final s in seen) s.headers['session-id']];
+      expect(keys[0], matches(uuid));
+      expect(keys[1], keys[0]);
+      expect(keys[2], isNot(keys[0]));
+      expect(keys[3], isNot(keys[0]));
+      expect(keys[3], isNot(keys[2]));
+      for (final s in seen) {
+        expect(bodyOf(s)['prompt_cache_key'], s.headers['session-id']);
+      }
+    });
 
     test('refuses named tools before anything is sent', () async {
       final request = ModelRequest(

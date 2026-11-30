@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7
+
+- Every call now carries a cache key for its conversation, in the `session-id` header and as the body's `prompt_cache_key`, the way Codex sends both. Codex's source says ChatGPT uses `session-id` to send a call to the server that holds its prompt cache. Without it, a live probe on 30 Nov got 0 cached tokens on a 2,694-token call whose first 2,560 tokens had been sent 10 s earlier. A call names no conversation, so the key is a version 8 UUID from a SHA-256 of the model, the instructions and the first input item, which every call of one conversation shares. The same request still makes the same bytes. An input-array request's `input` is still spliced in as its own bytes; only the key is added beside it.
+
 ## 0.3.6
 
 - Drops is_effects, which is broken up, for is_outcome_vocabulary ^0.1.0 and is_model_vocabulary ^0.5.0. The call is read with `ModelCall.fromJson`, and pieces of the reply are written with `ReplyArriving.toJson`. Every message the driver writes has the same bytes as before.

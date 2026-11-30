@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 
+import 'prompt_cache_key.dart';
+
 /// The whole Responses API body for one call. The driver writes everything
 /// but the turns itself, so the model called is only ever the one decided.
 ///
@@ -15,8 +17,10 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 ///
 /// A request that is neither is a [FormatException] saying why. [effort],
 /// when given, goes in a `{tools, turns}` body only: an input array's body
-/// stays as the bytes the airlock approved.
-String responsesBody(
+/// stays as the bytes the airlock approved. [key] is the conversation's
+/// [PromptCacheKey], in the body as `prompt_cache_key` and for the caller
+/// to send as the `session-id` header.
+({String body, PromptCacheKey key}) responsesBody(
   ModelName model,
   String systemPrompt,
   String request, {
@@ -32,11 +36,22 @@ String responsesBody(
     List<Object?>(isEmpty: true) => throw const FormatException(
       'request is an empty input',
     ),
-    final List<Object?> items when items.every((i) => i is Map) =>
-      '{"model":${jsonEncode(model.value)},'
-          '"instructions":${jsonEncode(systemPrompt)},'
-          '"store":false,"stream":true,'
-          '"input":$request}',
+    final List<Object?> items when items.every((i) => i is Map) => () {
+      final key = PromptCacheKey.ofConversationStart(
+        model,
+        systemPrompt,
+        items.first,
+      );
+      return (
+        body:
+            '{"model":${jsonEncode(model.value)},'
+            '"instructions":${jsonEncode(systemPrompt)},'
+            '"store":false,"stream":true,'
+            '"prompt_cache_key":${jsonEncode(key.value)},'
+            '"input":$request}',
+        key: key,
+      );
+    }(),
     List<Object?>() => throw const FormatException(
       'request holds an input item that is not an object',
     ),
@@ -63,7 +78,7 @@ enum ReasoningEffort {
   static ReasoningEffort? parse(String name) => values.asNameMap()[name];
 }
 
-String _fromTurns(
+({String body, PromptCacheKey key}) _fromTurns(
   ModelName model,
   String systemPrompt,
   ModelRequest request,
@@ -77,11 +92,47 @@ String _fromTurns(
   if (request.namedTools.isNotEmpty) {
     throw const FormatException('this driver does not send named tools yet');
   }
-  return jsonEncode({
+  final input = [
+    for (final turn in request.turns)
+      ...switch (turn) {
+        UserSaid(:final text) => [_message('user', text)],
+        AgentSaid(:final text) => [_message('assistant', text)],
+        AgentCalledTools(:final text, :final calls, :final continuation) => [
+          ...?_continued(continuation?.text),
+          if (text.isNotEmpty) _message('assistant', text),
+          for (final call in calls)
+            {
+              'type': 'function_call',
+              'call_id': call.id.value,
+              'name': call.name.asSent,
+              'arguments': call.input.text,
+            },
+        ],
+        ToolAnswered(:final callId, :final result) => [
+          {
+            'type': 'function_call_output',
+            'call_id': callId.value,
+            'output': toolOutput(result),
+          },
+        ],
+        // Unreachable: a request defining named tools has some, and those
+        // are refused above.
+        NamedToolsDefined() => throw const FormatException(
+          'this driver does not send named tools yet',
+        ),
+      },
+  ];
+  final key = PromptCacheKey.ofConversationStart(
+    model,
+    systemPrompt,
+    input.firstOrNull,
+  );
+  final body = jsonEncode({
     'model': model.value,
     'instructions': systemPrompt,
     'store': false,
     'stream': true,
+    'prompt_cache_key': key.value,
     // Without this, store:false gives reasoning items with nothing in
     // them to send back, and the model loses its reasoning at every call.
     'include': ['reasoning.encrypted_content'],
@@ -97,37 +148,9 @@ String _fromTurns(
             'strict': false,
           },
       ],
-    'input': [
-      for (final turn in request.turns)
-        ...switch (turn) {
-          UserSaid(:final text) => [_message('user', text)],
-          AgentSaid(:final text) => [_message('assistant', text)],
-          AgentCalledTools(:final text, :final calls, :final continuation) => [
-            ...?_continued(continuation?.text),
-            if (text.isNotEmpty) _message('assistant', text),
-            for (final call in calls)
-              {
-                'type': 'function_call',
-                'call_id': call.id.value,
-                'name': call.name.asSent,
-                'arguments': call.input.text,
-              },
-          ],
-          ToolAnswered(:final callId, :final result) => [
-            {
-              'type': 'function_call_output',
-              'call_id': callId.value,
-              'output': toolOutput(result),
-            },
-          ],
-          // Unreachable: a request defining named tools has some, and those
-          // are refused above.
-          NamedToolsDefined() => throw const FormatException(
-            'this driver does not send named tools yet',
-          ),
-        },
-    ],
+    'input': input,
   });
+  return (body: body, key: key);
 }
 
 Map<String, Object?> _message(String role, String text) => {
