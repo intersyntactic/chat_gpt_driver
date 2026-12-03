@@ -64,6 +64,35 @@ void main() {
     );
   });
 
+  group('a file it cannot read never has its text in the refusal', () {
+    const secret = 'PLANTED-SECRET';
+    for (final (why, text) in <(String, String)>[
+      ('a secret as the kind', '{"kind":"$secret"}'),
+      ('an unterminated string', '{"access_token":"$secret'),
+      ('a missing comma', '{"access_token":"$secret" "x":1}'),
+      ('a bare word', '{"access_token":$secret}'),
+      ('a bad escape', '{"access_token":"$secret\\q"}'),
+      ('trailing text', '{"access_token":"x"} $secret'),
+      ('a secret as a duplicated key', '{"$secret":1,"$secret":2}'),
+      ('an integer too large', '{"access_token":9${'9' * 20}}'),
+    ]) {
+      test(why, () {
+        Object? caught;
+        try {
+          Credential.parse(text);
+        } on FormatException catch (e) {
+          caught = e;
+        }
+        expect(caught, isA<FormatException>());
+        final e =
+            caught! as FormatException; // cast-ok: checked on the line above.
+        expect(e.message, isNot(contains(secret)));
+        expect(e.source, isNull);
+        expect('$e', isNot(contains(secret)));
+      });
+    }
+  });
+
   group('a token reply', () {
     test('once both tokens are in, nothing else can fail it', () {
       final reply = TokenReply.parse(

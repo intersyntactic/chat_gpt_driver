@@ -14,15 +14,16 @@ sealed class Credential {
     try {
       json = decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(raw);
     } on FormatException catch (e) {
-      // The message names at most a key, never a value.
+      // Only the position: a decoder's message may quote the file's text.
       throw FormatException(
-        'credential is not JSON the driver reads: ${e.message}',
+        'credential is not JSON the driver reads'
+        '${e.offset == null ? '' : ' (at character ${e.offset})'}',
       );
     }
     return switch (json) {
       {'kind': 'chatgpt-sign-in'} => ChatGptSignIn._fromJson(json),
-      {'kind': final String kind} => throw FormatException(
-        'not a kind of model sign-in: $kind',
+      {'kind': String()} => throw const FormatException(
+        'not a kind of model sign-in',
       ),
       _ => throw const FormatException('credential names no kind'),
     };

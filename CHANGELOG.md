@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+
+- A credential file the driver can't read no longer has any of its text in the refusal, which reaches the journal when the service starts. A `kind` that isn't `chatgpt-sign-in` was printed verbatim (`not a kind of model sign-in: <kind>`), and a key written twice was named (`duplicate key "<key>"`), so a secret pasted into either place reached the log. A file that isn't JSON is now refused as `credential is not JSON the driver reads (at character N)`: the position only, never the decoder's own message, which could quote the file in a future Dart release.
+
 ## 0.3.9
 
 - Every request now goes straight to OpenAI: the model call, the models lookup beside it, and the token refresh. dart:io's `HttpClient` reads `http_proxy` and `https_proxy` from the environment by default, so if either was set in the unit's environment, the access token and the rotating refresh token went through that proxy. Over https, a proxy saw only the host it was asked to connect to, unless the host trusted a certificate authority that let it read the traffic. There is no setting to choose a proxy: the route is not configurable.
