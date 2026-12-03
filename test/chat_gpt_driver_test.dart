@@ -575,6 +575,24 @@ void main() {
     expect(seen, isEmpty);
   });
 
+  test('sends a request exactly 512 deep, unchanged', () async {
+    answer = (
+      200,
+      sse([
+        {
+          'type': 'response.completed',
+          'response': {
+            'output': [message('OK')],
+          },
+        },
+      ]),
+    );
+    final input = '[{"role":"user","content":${'[' * 510}${']' * 510}}]';
+    final (out, _) = await ask(input);
+    expect((out as Ran<ModelReply>).output.text, 'OK');
+    expect(utf8.decode(seen.single.body), endsWith('"input":$input}'));
+  });
+
   test('refuses a sign-in it does not hold', () async {
     final (out, _) = await ask(
       '[{"role":"user","content":"Hi"}]',
