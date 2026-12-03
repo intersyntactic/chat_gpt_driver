@@ -4,7 +4,7 @@
 ///     CHAT_GPT_DRIVER_SOCKET=/run/intersyntactic-chat-gpt-driver/chat-gpt-driver.sock \
 ///       CHAT_GPT_DRIVER_CALLER=airlock \
 ///       STATE_DIRECTORY=/var/lib/intersyntactic-chat-gpt-driver \
-///       dart run is_chat_gpt_driver:service
+///       chat_gpt_driver
 ///
 /// `CHAT_GPT_DRIVER_CALLER` is the one user, by name or id, whose calls it
 /// carries out. systemd sets `STATE_DIRECTORY` from `StateDirectory=`: it

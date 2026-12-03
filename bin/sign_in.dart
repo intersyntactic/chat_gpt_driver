@@ -1,8 +1,8 @@
 /// Signs a host in with ChatGPT, run on a computer with a browser, and
 /// writes the sign-in for that host, named for its model sign-in:
 ///
-///     dart run is_chat_gpt_driver:sign_in <name>          # a new host
-///     dart run is_chat_gpt_driver:sign_in <name> --again  # sign it in again
+///     chat_gpt_driver_sign_in <name>          # a new host
+///     chat_gpt_driver_sign_in <name> --again  # sign it in again
 ///
 /// The file is always `~/.config/intersyntactic/chat-gpt-driver/<name>`, in
 /// a directory closed to others and outside any checkout, so a commit can
@@ -37,7 +37,7 @@ Future<void> main(List<String> args) async {
   final (name, again) = switch (args) {
     [final name] => (name, false),
     [final name, '--again'] => (name, true),
-    _ => _fail('usage: sign_in <model sign-in name> [--again]'),
+    _ => _fail('usage: chat_gpt_driver_sign_in <model sign-in name> [--again]'),
   };
   final signInName =
       ModelSignInName.parse(name) ??
@@ -196,6 +196,6 @@ void _chmod(String mode, String path) {
 }
 
 Never _fail(String why) {
-  stderr.writeln('sign_in: $why');
+  stderr.writeln('chat_gpt_driver_sign_in: $why');
   exit(1);
 }
