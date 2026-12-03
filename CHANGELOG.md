@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.12
+
+- Published on pub.dev. `dart pub global activate is_chat_gpt_driver` installs two commands: `chat_gpt_driver`, which runs the service, and `chat_gpt_driver_sign_in`, which signs a ChatGPT plan in and writes its sign-in file. The sign-in command's usage and error lines now name it `chat_gpt_driver_sign_in`; nothing else changed.
+
 ## 0.3.11
 
 - JSON nested more than 512 deep is now refused instead of stopping the driver. With checked_json 0.4.0, a call on the socket or a request inside one nested about 5,000 deep (a 10 KB body) ran out of stack while the driver walked it, and a `StackOverflowError` is not caught, so the service stopped. Now the call is answered `NothingRan` (`not a call: objects and lists nested more than 512 deep`, or the same reason for the request) and the driver keeps listening. A request exactly 512 deep is still sent unchanged. The replies from OpenAI (stream events, models, error bodies) and the token reply go through the same decoder, so the limit holds for them too; the tests drive only the call and the request. This comes from moving to checked_json ^0.5.0. The lock also moves is_model_vocabulary from 0.5.0 to 0.5.1, which only allows checked_json ^0.5.0 and changes no code.

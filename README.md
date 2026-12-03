@@ -10,6 +10,22 @@ the model sees: `claude -p` adds its own environment block (working folder,
 OS, shell, date) to every request, and a model can repeat anything in its
 input. This driver writes every byte of the request body itself.
 
+## Install
+
+With the Dart SDK:
+
+```sh
+dart pub global activate is_chat_gpt_driver
+```
+
+That puts two commands on your PATH (in `~/.pub-cache/bin`):
+
+- `chat_gpt_driver_sign_in <name>` signs a ChatGPT plan in once and writes
+  its sign-in file ([Sign-ins](#sign-ins), [Signing a host in](#signing-a-host-in)).
+- `chat_gpt_driver` runs the service. It reads `CHAT_GPT_DRIVER_SOCKET`,
+  `CHAT_GPT_DRIVER_CALLER` and `STATE_DIRECTORY` from the environment
+  ([Running as its own service](#running-as-its-own-service)).
+
 ## One call
 
 One streamed `POST https://api.openai.com/v1/responses` per call, with
@@ -173,7 +189,7 @@ not the host, so sign in on a laptop and copy the file over
 ([OpenAI's self-hosted VM guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)):
 
 ```
-dart run is_chat_gpt_driver:sign_in cam-chatgpt
+chat_gpt_driver_sign_in cam-chatgpt
 scp ~/.config/intersyntactic/chat-gpt-driver/cam-chatgpt \
   host:/var/lib/intersyntactic-chat-gpt-driver/cam-chatgpt
 rm ~/.config/intersyntactic/chat-gpt-driver/cam-chatgpt
@@ -195,7 +211,7 @@ keeps its client and host id.
 ```
 CHAT_GPT_DRIVER_SOCKET=/run/intersyntactic-chat-gpt-driver/chat-gpt-driver.sock \
   CHAT_GPT_DRIVER_CALLER=airlock \
-  dart run is_chat_gpt_driver:service   # STATE_DIRECTORY from StateDirectory=
+  chat_gpt_driver   # STATE_DIRECTORY from StateDirectory=
 ```
 
 The unit needs `StateDirectory=intersyntactic-chat-gpt-driver` with
