@@ -567,6 +567,14 @@ void main() {
     });
   }
 
+  test('refuses a request nested too deep without calling', () async {
+    final (out, _) = await ask(
+      '[{"role":"user","content":${'[' * 5000}${']' * 5000}}]',
+    );
+    expect((out as NothingRan).why, contains('nested more than 512 deep'));
+    expect(seen, isEmpty);
+  });
+
   test('refuses a sign-in it does not hold', () async {
     final (out, _) = await ask(
       '[{"role":"user","content":"Hi"}]',
@@ -1028,6 +1036,15 @@ void main() {
         ),
         contains('not a call: duplicate key \\"signIn\\"'),
       );
+      expect(seen, isEmpty);
+    });
+
+    test('refuses a call nested too deep, and keeps listening', () async {
+      expect(
+        await rawCall(socket, '${'[' * 5000}${']' * 5000}'),
+        contains('not a call: objects and lists nested more than 512 deep'),
+      );
+      expect(await rawCall(socket, '{}'), contains('not a call: '));
       expect(seen, isEmpty);
     });
 
