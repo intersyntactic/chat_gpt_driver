@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- JSON nested more than 512 deep is now refused instead of stopping the driver. With checked_json 0.4.0, a call on the socket or a request inside one nested about 5,000 deep (a 10 KB body) ran out of stack while the driver walked it, and a `StackOverflowError` is not caught, so the service stopped. Now the call is answered `NothingRan` (`not a call: objects and lists nested more than 512 deep`, or the same reason for the request) and the driver keeps listening. A request exactly 512 deep is still sent unchanged. The replies from OpenAI (stream events, models, error bodies) and the token reply go through the same decoder, so the limit holds for them too; the tests drive only the call and the request. This comes from moving to checked_json ^0.5.0. The lock also moves is_model_vocabulary from 0.5.0 to 0.5.1, which only allows checked_json ^0.5.0 and changes no code.
+
 ## 0.3.10
 
 - A credential file the driver can't read no longer has any of its text in the refusal, which reaches the journal when the service starts. A `kind` that isn't `chatgpt-sign-in` was printed verbatim (`not a kind of model sign-in: <kind>`), and a key written twice was named (`duplicate key "<key>"`), so a secret pasted into either place reached the log. A file that isn't JSON is now refused as `credential is not JSON the driver reads (at character N)`: the position only, never the decoder's own message, which could quote the file in a future Dart release.
