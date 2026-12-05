@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:test/test.dart';
 
+import 'token_reply_for_tests.dart';
+
 Map<String, Object?> valid() => {
   'kind': 'chatgpt-sign-in',
   'client_id': 'oaiapp_abc',
@@ -106,6 +108,19 @@ void main() {
       expect(t.earliestRefreshAt, DateTime.utc(2026, 11, 19, 12, 30));
     });
 
+    for (final (why, body) in [
+      ('an empty access token', '{"access_token":"","refresh_token":"r"}'),
+      ('an empty refresh token', '{"access_token":"a","refresh_token":""}'),
+      ('a token that is not text', '{"access_token":1,"refresh_token":"r"}'),
+    ]) {
+      test('$why is no tokens', () {
+        expect(
+          TokenReply.parse(200, body),
+          isA<TokenRefused>().having((r) => r.code, 'code', 'token_response'),
+        );
+      });
+    }
+
     test('a dead refresh token asks for a new sign-in', () {
       final reply = TokenReply.parse(
         400,
@@ -124,17 +139,7 @@ void main() {
 
   test('no refresh is due within a minute of the reply', () {
     final now = DateTime.utc(2026, 11, 19, 12);
-    final s = ChatGptSignIn.fromTokens(
-      clientId: 'oaiapp_abc',
-      hostId: 'h',
-      accessToken: 'a',
-      refreshToken: 'r',
-      idToken: null,
-      expiresIn: 0,
-      earliestRefreshAt: null,
-      scopes: const [],
-      now: now,
-    );
+    final s = signInFor(expiresIn: 0, now: now);
     expect(s.refreshAt, now.add(const Duration(minutes: 1)));
   });
 }

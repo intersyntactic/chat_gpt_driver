@@ -5,6 +5,8 @@ import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:test/test.dart';
 
+import 'token_reply_for_tests.dart';
+
 final t0 = DateTime.utc(2026, 11, 19, 12);
 
 ChatGptSignIn signedIn({
@@ -12,26 +14,11 @@ ChatGptSignIn signedIn({
   String refresh = 'refresh-1',
   List<String> scopes = const [ChatGptSignIn.planScope],
   DateTime? at,
-}) => ChatGptSignIn.fromTokens(
-  clientId: 'oaiapp_test',
-  hostId: 'urn:uuid:00000000-0000-4000-8000-000000000000',
-  accessToken: access,
-  refreshToken: refresh,
-  idToken: null,
-  expiresIn: 3600,
-  earliestRefreshAt: null,
-  scopes: scopes,
-  now: at ?? t0,
-);
+}) =>
+    signInFor(access: access, refresh: refresh, scopes: scopes, now: at ?? t0);
 
-Tokens tokens(String n) => Tokens(
-  accessToken: 'access-$n',
-  refreshToken: 'refresh-$n',
-  idToken: null,
-  expiresIn: 3600,
-  scope: null,
-  earliestRefreshAt: null,
-);
+Tokens tokens(String n) =>
+    tokensFor(access: 'access-$n', refresh: 'refresh-$n');
 
 String tokenOf(Outcome<AccessToken> out) =>
     (out as Ran<AccessToken>).output.value;

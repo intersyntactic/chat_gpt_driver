@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:checked_json/checked_json.dart';
 import 'package:crypto/crypto.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 
@@ -26,12 +27,10 @@ final class PromptCacheKey {
   factory PromptCacheKey.ofConversation(
     ModelName model,
     String instructions,
-    List<Object?> input,
+    List<JsonObject> input,
   ) {
     final firstUser = input.indexWhere(
-      (item) =>
-          item is Map &&
-          item['role'] == 'user', // wire-ok: an input item's role
+      (item) => item.raw('role') == 'user', // wire-ok: an input item's role
     );
     // With no user message, the first item is all that is sure to stay.
     final opening = input.take(firstUser < 0 ? 1 : firstUser + 1).toList();

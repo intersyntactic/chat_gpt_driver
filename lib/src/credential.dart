@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
 
+import 'openai_accounts.dart';
+
 /// A model sign-in's secret. Each kind is a way a ChatGPT plan can be signed
 /// in, so a new kind is a new case here, never a change to the caller.
 sealed class Credential {
@@ -10,9 +12,11 @@ sealed class Credential {
   /// [raw], a sign-in's credential file, or a [FormatException] naming what
   /// is wrong with it but never its secret.
   static Credential parse(String raw) {
-    final Object? json;
+    final JsonObject? json;
     try {
-      json = decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(raw);
+      json = JsonObject.parse(
+        decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(raw),
+      );
     } on FormatException catch (e) {
       // Only the position: a decoder's message may quote the file's text.
       throw FormatException(
@@ -20,14 +24,27 @@ sealed class Credential {
         '${e.offset == null ? '' : ' (at character ${e.offset})'}',
       );
     }
-    return switch (json) {
-      {'kind': 'chatgpt-sign-in'} => ChatGptSignIn._fromJson(json),
-      {'kind': String()} => throw const FormatException(
-        'not a kind of model sign-in',
-      ),
-      _ => throw const FormatException('credential names no kind'),
+    final kind = json?.raw('kind');
+    if (json == null || kind is! String) {
+      throw const FormatException('credential names no kind');
+    }
+    // A refusal names the field and what it should be, never its value.
+    return switch (_CredentialKind.parse(kind)) {
+      _CredentialKind.chatGptSignIn => ChatGptSignIn._fromJson(json),
+      null => throw const FormatException('not a kind of model sign-in'),
     };
   }
+}
+
+/// The `kind` a credential file names.
+enum _CredentialKind {
+  chatGptSignIn('chatgpt-sign-in');
+
+  const _CredentialKind(this.wireName);
+  final String wireName;
+
+  static _CredentialKind? parse(String wireName) =>
+      {for (final k in values) k.wireName: k}[wireName];
 }
 
 /// One "Sign in with ChatGPT" (OAuth with PKCE), owned by one host. Its
@@ -75,21 +92,20 @@ final class ChatGptSignIn extends Credential {
     return earliestRefreshAt.isAfter(due) ? earliestRefreshAt : due;
   }
 
-  /// A sign-in from OpenAI's token reply at [now]. An `expires_in` that is
-  /// absent or past a year reads as an hour; one of zero or less as now.
-  /// No refresh is due within a minute of the reply, so a token that comes
-  /// back already due is not refreshed again at once.
-  factory ChatGptSignIn.fromTokens({
+  /// A sign-in from OpenAI's [tokens] at [now]. The id token and scopes are
+  /// the reply's, or [idTokenIfNone] and [scopesIfNone] when it gave none.
+  /// An `expires_in` that is absent or past a year reads as an hour; one of
+  /// zero or less as now. No refresh is due within a minute of the reply,
+  /// so a token that comes back already due is not refreshed again at once.
+  factory ChatGptSignIn.fromTokens(
+    Tokens tokens, {
     required String clientId,
     required String hostId,
-    required String accessToken,
-    required String refreshToken,
-    required String? idToken,
-    required num? expiresIn,
-    required DateTime? earliestRefreshAt,
-    required List<String> scopes,
+    required String? idTokenIfNone,
+    required List<String> scopesIfNone,
     required DateTime now,
   }) {
+    final expiresIn = tokens.expiresIn;
     final seconds = expiresIn == null || expiresIn > _maxExpiresIn
         ? 3600
         : (expiresIn <= 0 ? 0 : expiresIn.toInt());
@@ -97,54 +113,45 @@ final class ChatGptSignIn extends Credential {
     return ChatGptSignIn._(
       clientId: clientId,
       hostId: hostId,
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-      idToken: idToken,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      idToken: tokens.idToken ?? idTokenIfNone,
       expiresAt: now.add(Duration(seconds: seconds)).toUtc(),
-      earliestRefreshAt: switch (earliestRefreshAt) {
+      earliestRefreshAt: switch (tokens.earliestRefreshAt) {
         final at? when at.isAfter(soonest) => at.toUtc(),
         _ => soonest.toUtc(),
       },
-      scopes: List.unmodifiable(scopes),
+      scopes: List.unmodifiable(tokens.scopes ?? scopesIfNone),
     );
   }
 
   static const _maxExpiresIn = 366 * 24 * 60 * 60;
 
-  static ChatGptSignIn _fromJson(Map<Object?, Object?> json) => switch (json) {
-    {
-      'client_id': final String clientId,
-      'host_id': final String hostId,
-      'access_token': final String accessToken,
-      'refresh_token': final String refreshToken,
-      'expires_at': final String expiresAt,
-      'earliest_refresh_at': final String earliestRefreshAt,
-      'scopes': final List<Object?> scopes,
+  static ChatGptSignIn _fromJson(JsonObject json) {
+    final clientId = json.string('client_id');
+    if (clientId.isEmpty || _unissued(clientId)) {
+      throw const FormatException('client_id is not an issued client id');
     }
-        when clientId.isNotEmpty &&
-            !_unissued(clientId) &&
-            hostId.isNotEmpty &&
-            accessToken.isNotEmpty &&
-            refreshToken.isNotEmpty &&
-            scopes.every((s) => s is String) =>
-      ChatGptSignIn._(
-        clientId: clientId,
-        hostId: hostId,
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-        idToken: switch (json['id_token']) {
-          final String t => t,
-          _ => null,
-        },
-        expiresAt: _time(expiresAt, 'expires_at'),
-        earliestRefreshAt: _time(earliestRefreshAt, 'earliest_refresh_at'),
-        scopes: List.unmodifiable([for (final s in scopes) '$s']),
+    return ChatGptSignIn._(
+      clientId: clientId,
+      hostId: _nonEmpty(json, 'host_id'),
+      accessToken: _nonEmpty(json, 'access_token'),
+      refreshToken: _nonEmpty(json, 'refresh_token'),
+      idToken: json.stringOrNull('id_token'),
+      expiresAt: _time(json.string('expires_at'), 'expires_at'),
+      earliestRefreshAt: _time(
+        json.string('earliest_refresh_at'),
+        'earliest_refresh_at',
       ),
-    _ => throw const FormatException(
-      'a chatgpt-sign-in holds an issued client_id, host_id, access_token, '
-      'refresh_token, expires_at, earliest_refresh_at and scopes',
-    ),
-  };
+      scopes: json.strings('scopes'),
+    );
+  }
+
+  static String _nonEmpty(JsonObject json, String field) =>
+      switch (json.string(field)) {
+        '' => throw FormatException('$field is empty'),
+        final s => s,
+      };
 
   static bool _unissued(String clientId) =>
       const {'dynamic_agent_client'}.contains(clientId);
@@ -155,7 +162,7 @@ final class ChatGptSignIn extends Credential {
 
   /// The credential file's text: what [Credential.parse] reads back.
   String encode() => const JsonEncoder.withIndent('  ').convert({
-    'kind': 'chatgpt-sign-in',
+    'kind': _CredentialKind.chatGptSignIn.wireName,
     'client_id': clientId,
     'host_id': hostId,
     'access_token': accessToken,

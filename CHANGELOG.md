@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- **Breaking:** `Tokens` has no public constructor; `TokenReply.parse` is the only way to make one, and it refuses an empty access or refresh token, so a `Tokens` never holds one. `ChatGptSignIn.fromTokens` takes the `Tokens` itself, with `idTokenIfNone` and `scopesIfNone` for what the reply may leave out, instead of each field as a loose value.
+- Every JSON the driver reads goes through a `JsonObject` and its readers rather than map patterns: stream events, output items, the models list, error bodies, the token reply and the credential file.
+- OpenAI's replies are read as before: a field of the wrong kind counts as absent. One difference: an integer field written as a whole number with a decimal point (`5.0`), such as `output_index` or a token count, is now read rather than skipped.
+- The credential file, which the driver writes itself, is read strictly. A refusal names the field and what it should be (`` `scopes` is not a list of strings ``, `host_id is empty`), never its value. An `id_token` that is not a string is refused rather than dropped.
+
 ## 0.3.12
 
 - Published on pub.dev. `dart pub global activate is_chat_gpt_driver` installs two commands: `chat_gpt_driver`, which runs the service, and `chat_gpt_driver_sign_in`, which signs a ChatGPT plan in and writes its sign-in file. The sign-in command's usage and error lines now name it `chat_gpt_driver_sign_in`; nothing else changed.

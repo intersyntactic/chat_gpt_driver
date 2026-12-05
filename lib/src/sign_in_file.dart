@@ -117,14 +117,11 @@ final class SignInFile {
     switch (reply) {
       case Tokens():
         final after = ChatGptSignIn.fromTokens(
+          reply,
           clientId: before.clientId,
           hostId: before.hostId,
-          accessToken: reply.accessToken,
-          refreshToken: reply.refreshToken,
-          idToken: reply.idToken ?? before.idToken,
-          expiresIn: reply.expiresIn,
-          earliestRefreshAt: reply.earliestRefreshAt,
-          scopes: reply.scopes ?? before.scopes,
+          idTokenIfNone: before.idToken,
+          scopesIfNone: before.scopes,
           now: _now(),
         );
         // The old refresh token is dead now, so the new one is kept in

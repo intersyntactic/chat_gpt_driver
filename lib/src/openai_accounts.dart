@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checked_json/checked_json.dart';
 
 import 'direct_http_client.dart';
+import 'loose_fields.dart';
 
 /// OpenAI's sign-in server, where a code or a refresh token becomes tokens.
 final openAiTokenEndpoint = Uri.parse(
@@ -23,20 +24,20 @@ sealed class TokenReply {
   /// refresh token is already dead: a field of the wrong kind reads as
   /// absent.
   static TokenReply parse(int status, String body) {
-    Object? json;
+    JsonObject? json;
     try {
-      json = decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(body);
+      json = JsonObject.decode(body);
     } on FormatException {
       json = null;
     }
     if (status != 200) {
-      final (code, description) = switch (json) {
-        {'error': final String code, 'error_description': final String d} => (
-          code,
-          d,
-        ),
-        {'error': final String code} => (code, code),
-        _ => ('http_$status', 'HTTP $status'),
+      final (code, description) = switch ((
+        json?.stringLoosely('error'),
+        json?.stringLoosely('error_description'),
+      )) {
+        (final code?, final d?) => (code, d),
+        (final code?, null) => (code, code),
+        (null, _) => ('http_$status', 'HTTP $status'),
       };
       return TokenRefused(
         code,
@@ -44,28 +45,23 @@ sealed class TokenReply {
         signInAgain: _deadRefresh.contains(code),
       );
     }
-    return switch (json) {
-      {
-        'access_token': final String access,
-        'refresh_token': final String refresh,
-      }
-          when access.isNotEmpty && refresh.isNotEmpty =>
-        Tokens(
+    return switch ((
+      json?.stringLoosely('access_token'),
+      json?.stringLoosely('refresh_token'),
+    )) {
+      (final access?, final refresh?)
+          when json != null && access.isNotEmpty && refresh.isNotEmpty =>
+        Tokens._(
           accessToken: access,
           refreshToken: refresh,
-          idToken: switch (json['id_token']) {
-            final String t when t.isNotEmpty => t,
+          idToken: switch (json.stringLoosely('id_token')) {
+            final t? when t.isNotEmpty => t,
             _ => null,
           },
-          expiresIn: switch (json['expires_in']) {
-            final num n => n,
-            _ => null,
-          },
-          scope: switch (json['scope']) {
-            final String s => s,
-            _ => null,
-          },
-          earliestRefreshAt: _time(json['earliest_refresh_at']),
+          expiresIn: json.numberLoosely('expires_in'),
+          scope: json.stringLoosely('scope'),
+          // Either of two kinds, so read as it came.
+          earliestRefreshAt: _time(json.raw('earliest_refresh_at')),
         ),
       _ => const TokenRefused(
         'token_response',
@@ -101,9 +97,10 @@ sealed class TokenReply {
       text.length <= 200 ? text : '${text.substring(0, 200)}…';
 }
 
-/// Both tokens, and what came with them.
+/// Both tokens, neither empty, and what came with them. Only
+/// [TokenReply.parse] makes one.
 final class Tokens extends TokenReply {
-  const Tokens({
+  const Tokens._({
     required this.accessToken,
     required this.refreshToken,
     required this.idToken,
