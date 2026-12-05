@@ -9,6 +9,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 import 'direct_http_client.dart';
+import 'loose_fields.dart';
 import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
@@ -302,18 +303,15 @@ final class ChatGptDriver {
         _log('$signIn: models: HTTP ${response.statusCode}');
         return null;
       }
-      final windows = switch (decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
-        text,
-      )) {
-        {'models': final List<Object?> models} => {
-          for (final m in models)
-            if (m case {
-              'slug': final String slug,
-              'context_window': final int window,
-            })
+      final models = JsonObject.parse(
+        decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text),
+      )?.listLoosely('models');
+      final windows = <String, int>{
+        for (final m in models ?? const <Object?>[])
+          if (JsonObject.parse(m) case final m?)
+            if ((m.stringLoosely('slug'), m.integerLoosely('context_window'))
+                case (final slug?, final window?))
               slug: window,
-        },
-        _ => <String, int>{},
       };
       _windows[signIn] = windows;
       return windows[model.value];
@@ -471,18 +469,20 @@ final class ChatGptDriver {
   /// `: <code>: <message>` from an error body, such as
   /// `subscription_sharing_usage_limit_exceeded`, or nothing.
   static String _errorOf(String text) {
-    final Object? json;
+    final JsonObject json;
     try {
-      json = decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text);
+      json = JsonObject.decode(text);
     } on FormatException {
       return '';
     }
-    final said = switch (json) {
-      {'error': {'code': final String code, 'message': final String m}} =>
-        '$code: $m',
-      {'error': {'message': final String m}} => m,
-      {'detail': final String detail} => detail,
-      _ => null,
+    final error = json.objectLoosely('error');
+    final said = switch ((
+      error?.stringLoosely('code'),
+      error?.stringLoosely('message'),
+    )) {
+      (final code?, final m?) => '$code: $m',
+      (null, final m?) => m,
+      (_, null) => json.stringLoosely('detail'),
     };
     if (said == null) return '';
     return ': ${said.length <= 200 ? said : '${said.substring(0, 200)}…'}';

@@ -10,6 +10,7 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 import 'package:test/test.dart';
 
 import 'start_driver.dart';
+import 'token_reply_for_tests.dart';
 
 final cam = ModelSignInName.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
@@ -82,17 +83,7 @@ void main() {
       await request.response.close();
     });
     dir = await Directory.systemTemp.createTemp('driver');
-    final signIn = ChatGptSignIn.fromTokens(
-      clientId: 'oaiapp_test',
-      hostId: 'h',
-      accessToken: 'the-access-token',
-      refreshToken: 'r',
-      idToken: null,
-      expiresIn: 3600,
-      earliestRefreshAt: null,
-      scopes: const [ChatGptSignIn.planScope],
-      now: DateTime.now(),
-    );
+    final signIn = signInFor(access: 'the-access-token', now: DateTime.now());
     signIns = {
       cam: SignInFile(
         File('${dir.path}/cam-chatgpt'),
@@ -139,17 +130,7 @@ void main() {
     final throwing = await startDriver({
       cam: SignInFile(
         File('${dir.path}/throwing-chatgpt'),
-        ChatGptSignIn.fromTokens(
-          clientId: 'oaiapp_test',
-          hostId: 'h',
-          accessToken: 'a',
-          refreshToken: 'r',
-          idToken: null,
-          expiresIn: 3600,
-          earliestRefreshAt: null,
-          scopes: const [ChatGptSignIn.planScope],
-          now: DateTime.now(),
-        ),
+        signInFor(now: DateTime.now()),
         refresh: (_) => throw Exception('refresh failed'),
         // A day on, so a refresh is due.
         now: () => DateTime.now().add(const Duration(days: 1)),

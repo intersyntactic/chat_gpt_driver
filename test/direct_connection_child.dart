@@ -5,6 +5,8 @@ import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
+import 'token_reply_for_tests.dart';
+
 /// Run by direct_connection_test.dart with the proxy variables set: makes
 /// one token request and one model call to the fake OpenAI at the origin in
 /// `args[0]`, and one https token request, each with the driver's defaults,
@@ -26,17 +28,7 @@ Future<void> main(List<String> args) async {
     {
       cam: SignInFile(
         File('${dir.path}/cam-chatgpt'),
-        ChatGptSignIn.fromTokens(
-          clientId: 'oaiapp_test',
-          hostId: 'h',
-          accessToken: 'the-access-token',
-          refreshToken: 'r',
-          idToken: null,
-          expiresIn: 3600,
-          earliestRefreshAt: null,
-          scopes: const [ChatGptSignIn.planScope],
-          now: DateTime.now(),
-        ),
+        signInFor(access: 'the-access-token', now: DateTime.now()),
       ),
     },
     caller: UserId.parse(

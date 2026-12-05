@@ -121,14 +121,11 @@ Future<void> main(List<String> args) async {
       TokenRefused() => _fail('OpenAI refused the code: $reply'),
     };
     final signIn = ChatGptSignIn.fromTokens(
+      tokens,
       clientId: clientId,
       hostId: hostId,
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      idToken: tokens.idToken ?? previous?.idToken,
-      expiresIn: tokens.expiresIn,
-      earliestRefreshAt: tokens.earliestRefreshAt,
-      scopes: tokens.scopes ?? const [],
+      idTokenIfNone: previous?.idToken,
+      scopesIfNone: const [],
       now: DateTime.now(),
     );
     if (!signIn.canUsePlan) {

@@ -36,7 +36,13 @@ import 'prompt_cache_key.dart';
     List<Object?>(isEmpty: true) => throw const FormatException(
       'request is an empty input',
     ),
-    final List<Object?> items when items.every((i) => i is Map) => () {
+    final List<Object?> list => () {
+      final items = _objects(list);
+      if (items == null) {
+        throw const FormatException(
+          'request holds an input item that is not an object',
+        );
+      }
       final key = PromptCacheKey.ofConversation(model, systemPrompt, items);
       return (
         body:
@@ -48,9 +54,6 @@ import 'prompt_cache_key.dart';
         key: key,
       );
     }(),
-    List<Object?>() => throw const FormatException(
-      'request holds an input item that is not an object',
-    ),
     _ when JsonObject.parse(json) != null => _fromTurns(
       model,
       systemPrompt,
@@ -84,7 +87,7 @@ enum ReasoningEffort {
     throw const FormatException('request has no turns');
   }
   final named = {for (final t in request.namedTools) t.name: t};
-  final input = [
+  final input = <JsonObject>[
     if (request.tools.isNotEmpty) _toolsFromHere(request.tools),
     if (request.namedTools.isNotEmpty)
       _message('developer', namedToolsNote(request.namedTools)),
@@ -96,19 +99,19 @@ enum ReasoningEffort {
           ...?_continued(continuation?.text),
           if (text.isNotEmpty) _message('assistant', text),
           for (final call in calls)
-            {
+            JsonObject.of({
               'type': 'function_call',
               'call_id': call.id.value,
               'name': call.name.asSent,
               'arguments': call.input.text,
-            },
+            }),
         ],
         ToolAnswered(:final callId, :final result) => [
-          {
+          JsonObject.of({
             'type': 'function_call_output',
             'call_id': callId.value,
             'output': toolOutput(result),
-          },
+          }),
         ],
         // ModelRequest admits only names still in namedTools here.
         NamedToolsDefined(:final names) => [
@@ -136,7 +139,7 @@ enum ReasoningEffort {
 /// input on, and nothing before it changes, so the cache holds. Offered
 /// tools are one at the head; there is no `tools` field, as in Codex for
 /// the plan's models.
-Map<String, Object?> _toolsFromHere(List<OfferedTool> tools) => {
+JsonObject _toolsFromHere(List<OfferedTool> tools) => JsonObject.of({
   'type': 'additional_tools',
   'role': 'developer',
   'tools': [
@@ -145,11 +148,11 @@ Map<String, Object?> _toolsFromHere(List<OfferedTool> tools) => {
         'type': 'function',
         'name': tool.name.value,
         'description': tool.description,
-        'parameters': tool.inputSchema.asUncheckedMap(),
+        'parameters': tool.inputSchema,
         'strict': false,
       },
   ],
-};
+});
 
 /// The developer message that tells the model [namedTools] by name alone.
 String namedToolsNote(List<OfferedTool> namedTools) =>
@@ -157,22 +160,28 @@ String namedToolsNote(List<OfferedTool> namedTools) =>
     'until they are defined later in this conversation: '
     '${[for (final t in namedTools) t.name.value].join(', ')}.';
 
-Map<String, Object?> _message(String role, String text) => {
-  'role': role,
-  'content': text,
-};
+JsonObject _message(String role, String text) =>
+    JsonObject.of({'role': role, 'content': text});
 
 /// The items a continuation holds, sent back unchanged ahead of the calls
 /// they led to.
-List<Object?>? _continued(String? text) => switch (text) {
+List<JsonObject>? _continued(String? text) => switch (text) {
   null => null,
-  _ => switch (decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text)) {
-    final List<Object?> items when items.every((i) => i is Map) => items,
-    _ => throw const FormatException(
-      'a continuation that is not a list of items',
-    ),
-  },
+  _ =>
+    switch (decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text)) {
+          final List<Object?> list => _objects(list),
+          _ => null,
+        } ??
+        (throw const FormatException(
+          'a continuation that is not a list of items',
+        )),
 };
+
+/// Each of [list] as a [JsonObject], or null when one is not an object.
+List<JsonObject>? _objects(List<Object?> list) {
+  final objects = [for (final item in list) JsonObject.parse(item)];
+  return objects.contains(null) ? null : objects.nonNulls.toList();
+}
 
 /// How a tool's result reads to the model. A `function_call_output` has no
 /// error flag, so every output starts with one of these lines, written by
