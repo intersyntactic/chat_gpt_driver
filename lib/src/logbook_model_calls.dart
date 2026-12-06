@@ -307,9 +307,32 @@ Future<Outcome<Uint8List>> _bodyOnChain(
   GotFailed(:final why) => NothingRan('${id.hex}: $why'),
 };
 
+/// [get], asked again after a wait when its answer may be brief: the read
+/// socket unreached ([ReadUnreachable]) or the service failing to read the
+/// bytes ([GotFailed]). Whatever the outcome of a call, the taker records it
+/// for good, so a hiccup must not become "nothing ran". After [attempts]
+/// the last answer stands. Refusals, missing entries and wrong ones are
+/// answered at once: asking again would not change them.
+GetsEntry retryingBriefFailures(
+  GetsEntry get, {
+  Future<void> Function(Duration delay) wait = waitFor,
+  int attempts = 4,
+}) => (entry) async {
+  for (var attempt = 1; ; attempt++) {
+    final last = attempt >= attempts;
+    try {
+      final got = await get(entry);
+      if (got is! GotFailed || last) return got;
+    } on ReadUnreachable {
+      if (last) rethrow;
+    }
+    await wait(Duration(seconds: attempt));
+  }
+};
+
 /// The taker that carries out every model call the airlock allows
 /// [entries]' pool, asking through [plans] and reading each call's texts
-/// through [get].
+/// through [get], retrying its brief failures ([retryingBriefFailures]).
 AllowedActionTaker<AllowedModelCall, ModelReply> takerOfAllowedModelCalls({
   required ModelCallTakeEntries entries,
   required SubscribesToEntries subscribe,
@@ -321,6 +344,7 @@ AllowedActionTaker<AllowedModelCall, ModelReply> takerOfAllowedModelCalls({
   entries: entries,
   subscribe: subscribe,
   write: write,
-  perform: (call) => askAsAllowed(call, get: get, plans: plans),
+  perform: (call) =>
+      askAsAllowed(call, get: retryingBriefFailures(get), plans: plans),
   onProblem: onProblem,
 );

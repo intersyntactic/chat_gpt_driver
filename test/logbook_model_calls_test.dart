@@ -320,6 +320,63 @@ void main() {
     });
   });
 
+  group('a read', () {
+    final id = objectOf('any');
+    final waits = <Duration>[];
+    Future<void> noWait(Duration d) async => waits.add(d);
+    setUp(waits.clear);
+
+    test('is asked again after a brief failure, until it answers', () async {
+      var calls = 0;
+      final got = await retryingBriefFailures((_) async {
+        calls++;
+        if (calls == 1) throw const ReadUnreachable('socket: gone');
+        if (calls == 2) return const GotFailed('busy');
+        return const GotNone();
+      }, wait: noWait)(id);
+      expect(got, isA<GotNone>());
+      expect(calls, 3);
+      expect(waits, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+    });
+
+    test('gives the last answer after its attempts', () async {
+      var calls = 0;
+      final got = await retryingBriefFailures((_) async {
+        calls++;
+        return const GotFailed('busy');
+      }, wait: noWait)(id);
+      expect(got, isA<GotFailed>());
+      expect(calls, 4);
+      await expectLater(
+        retryingBriefFailures(
+          (_) async => throw const ReadUnreachable('gone'),
+          wait: noWait,
+        )(id),
+        throwsA(isA<ReadUnreachable>()),
+      );
+    });
+
+    test('is not asked again when refused or missing', () async {
+      var calls = 0;
+      await expectLater(
+        retryingBriefFailures((_) async {
+          calls++;
+          throw const ReadRefused('not yours');
+        }, wait: noWait)(id),
+        throwsA(isA<ReadRefused>()),
+      );
+      expect(
+        await retryingBriefFailures((_) async {
+          calls++;
+          return const GotNone();
+        }, wait: noWait)(id),
+        isA<GotNone>(),
+      );
+      expect(calls, 2);
+      expect(waits, isEmpty);
+    });
+  });
+
   group('asking as allowed', () {
     late HttpServer server;
     late Directory dir;

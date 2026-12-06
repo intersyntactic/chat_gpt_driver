@@ -94,7 +94,7 @@ final class ChatGptPlans {
         report,
         '$signIn $model',
       ).timeout(limit);
-      return finish(await contextWindow);
+      return await finish(contextWindow);
     } on TimeoutException {
       return StoppedPartway(
         why: 'timed out after ${limit.inSeconds}s',
@@ -206,9 +206,10 @@ final class ChatGptPlans {
 
   static const _modelsLimit = Duration(seconds: 15);
 
-  /// Sends the call and reads the stream to its end: the outcome, given the
-  /// plan's context window, which only a whole reply's usage carries.
-  Future<Outcome<ModelReply> Function(int? contextWindow)> _call(
+  /// Sends the call and reads the stream to its end: what finishes the
+  /// outcome. Only a whole reply's usage carries the plan's context window,
+  /// so only that finisher waits for it; a failure finishes at once.
+  Future<_FinishesOutcome> _call(
     HttpClient http,
     AccessToken token,
     ({String body, PromptCacheKey key}) built,
@@ -227,7 +228,7 @@ final class ChatGptPlans {
       final text = await utf8.decoder.bind(response).join();
       _log('$call: HTTP ${response.statusCode}: ${_clip(text)}');
       final why = 'chatgpt: HTTP ${response.statusCode}${_errorOf(text)}';
-      return (int? _) => StoppedPartway<ModelReply>(why: why, done: null);
+      return _failed(StoppedPartway(why: why, done: null));
     }
     final done = <int, OutputItem>{};
     final arrived = StringBuffer();
@@ -250,28 +251,34 @@ final class ChatGptPlans {
         case Completed(:final output, :final spent):
           _logReasoning(call, spent);
           final items = itemsOf(output);
-          return (int? window) => _reply(items, _usage(spent, window), call);
+          return (Future<int?> window) async =>
+              _reply(items, _usage(spent, await window), call);
         case CutOff(:final output, :final spent, :final reason):
           _log('$call: cut off: $reason');
           _logReasoning(call, spent);
           // Calls in a cut-off reply may be partial, so only its text counts.
           final text = _textOf(itemsOf(output));
-          return (int? window) =>
-              Ran(CutOffReply(text: text, usage: _usage(spent, window)));
+          return (Future<int?> window) async =>
+              Ran(CutOffReply(text: text, usage: _usage(spent, await window)));
         case Stopped(:final why):
-          return (int? _) =>
-              StoppedPartway<ModelReply>(why: 'chatgpt: $why', done: null);
+          return _failed(StoppedPartway(why: 'chatgpt: $why', done: null));
         case Unreadable():
           _log('$call: unreadable event: ${_clip('$data')}');
         case Other():
           break;
       }
     }
-    return (int? _) => const StoppedPartway<ModelReply>(
-      why: 'chatgpt: the stream ended before the reply was whole',
-      done: null,
+    return _failed(
+      const StoppedPartway(
+        why: 'chatgpt: the stream ended before the reply was whole',
+        done: null,
+      ),
     );
   }
+
+  /// A finisher for an outcome that needs no context window.
+  static _FinishesOutcome _failed(Outcome<ModelReply> outcome) =>
+      (_) async => outcome;
 
   /// How much of a whole call's output was reasoning, which [ModelUsage]
   /// has no place for, so whether the model reasoned can be read later.
@@ -359,3 +366,9 @@ final class ChatGptPlans {
   static String _clip(String s) =>
       s.length <= 2000 ? s : '${s.substring(0, 2000)}…';
 }
+
+/// Finishes a call's outcome, given the plan's context window as it is
+/// still being looked up; only a whole reply waits for it.
+typedef _FinishesOutcome = Future<Outcome<ModelReply>> Function(
+  Future<int?> contextWindow,
+);

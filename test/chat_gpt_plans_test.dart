@@ -64,4 +64,44 @@ void main() {
     final reply = (outcome as Ran<ModelReply>).output;
     expect(reply.text, 'Hello');
   });
+
+  test('a failed call is answered without waiting for the context-window '
+      'lookup', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      // wire-ok: the fake routes by the path the driver asks for.
+      if (request.uri.path == '/v1/models') {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        request.response.write('{"models":[]}');
+        await request.response.close();
+        return;
+      }
+      await request.drain<void>();
+      request.response
+        ..statusCode = 429
+        ..write('{"error":{"code":"rate_limited","message":"slow down"}}');
+      await request.response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp('plans');
+    addTearDown(() => dir.delete(recursive: true));
+    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final plans = ChatGptPlans({
+      cam: SignInFile(
+        File('${dir.path}/cam-chatgpt'),
+        signInFor(access: 'the-access-token', now: DateTime.now()),
+        refresh: (_) => fail('refreshed'),
+      ),
+    }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
+    final clock = Stopwatch()..start();
+    final outcome = await plans.ask(
+      cam,
+      ModelName.parse('gpt-6.1-sol')!,
+      'You are Cam.',
+      '[{"role":"user","content":"Hi"}]',
+      effort: null,
+    );
+    expect((outcome as StoppedPartway).why, contains('HTTP 429'));
+    expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+  });
 }
