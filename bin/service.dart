@@ -185,7 +185,10 @@ Future<void> _takeFromTheLogbook(
     'taking model calls allowed to $pool from the logbook as uid $number, '
     'run ${run.id}, model sign-ins: ${signIns.keys.join(' ')}',
   );
-  unawaited(_stopSignal().then((_) => taker.close()));
+  // close() waits for the calls already being made and their outcomes, so a
+  // stop during a call lets it finish rather than spending it twice. run()
+  // can return before that, so the exit waits on close(), not on run().
+  final stopped = _stopSignal().then((_) => taker.close());
   try {
     await taker.run();
   } on ServingRefused catch (e) {
@@ -193,6 +196,7 @@ Future<void> _takeFromTheLogbook(
   } on ReadRefused catch (e) {
     _fail('the logbook refused its subscription: ${e.why}');
   }
+  await stopped;
   exit(0);
 }
 

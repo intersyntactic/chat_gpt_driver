@@ -165,11 +165,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "5fe9a246e7b8c7277a88a64ec42116e78abf09a3"
-      resolved-ref: "5fe9a246e7b8c7277a88a64ec42116e78abf09a3"
+      ref: df83ed929daca9bb9059dae9f6e34b8fd9f598f3
+      resolved-ref: df83ed929daca9bb9059dae9f6e34b8fd9f598f3
       url: "https://github.com/intersyntactic/allowed_action_taker"
     source: git
-    version: "0.1.0-dev"
+    version: "0.1.0"
   is_content_id:
     dependency: "direct main"
     description:
