@@ -164,11 +164,10 @@ packages:
   is_allowed_action_taker:
     dependency: "direct main"
     description:
-      path: "."
-      ref: df83ed929daca9bb9059dae9f6e34b8fd9f598f3
-      resolved-ref: df83ed929daca9bb9059dae9f6e34b8fd9f598f3
-      url: "https://github.com/intersyntactic/allowed_action_taker"
-    source: git
+      name: is_allowed_action_taker
+      sha256: "9eb608856e10f2c556e002fd538d6922a56cafd66f3fd7bef28976bfc65dd164"
+      url: "https://pub.dev"
+    source: hosted
     version: "0.1.0"
   is_content_id:
     dependency: "direct main"
