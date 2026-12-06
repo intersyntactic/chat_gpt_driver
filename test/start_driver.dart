@@ -52,14 +52,10 @@ Future<(Outcome<ModelReply>?, List<ReplyArriving>)> callOverSocket(
     await s.close();
     await for (final line
         in utf8.decoder.bind(s).transform(const LineSplitter())) {
-      switch (decodeProgramMessage<ReplyArriving, ModelReply>(
-        jsonDecode(line),
-        (json, _) => ReplyArriving.fromJson(json),
-        (json, _) => ModelReply.fromJson(json),
-      )) {
-        case Reported(:final progress):
-          reported.add(progress);
-        case Finished(:final outcome):
+      switch (SocketAnswerLine.fromJson(jsonDecode(line))) {
+        case ReplyPieceLine(:final piece):
+          reported.add(piece);
+        case OutcomeLine(:final outcome):
           return (outcome, reported);
       }
     }
