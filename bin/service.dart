@@ -24,14 +24,16 @@
 /// Then it needs systemd's `INVOCATION_ID`, writes the pool's serving entry
 /// once its start checks pass, and carries out each model call the airlock
 /// allows the pool, at the effort the call's grant names. The socket's
-/// variables and the effort variable must be unset: a unit names one way.
+/// variables, the effort variable and the rehearsal variable must be unset:
+/// a unit names one way.
 ///
 /// Either way, systemd sets `STATE_DIRECTORY` from `StateDirectory=`: it
 /// holds one sign-in per file, which the driver rewrites on every refresh,
 /// so it must be the driver's own and closed to everyone else. With no
-/// sign-ins it will not start, unless `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS=1`:
-/// then it refuses every call, so a rehearsal can prove the binary, sandbox
-/// and sockets without ever holding a live sign-in.
+/// sign-ins it will not start. On the socket only,
+/// `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS=1` lets it start anyway and refuse
+/// every call, so a rehearsal can prove the binary, sandbox and socket
+/// without ever holding a live sign-in.
 ///
 /// Exits 78 when it cannot start as configured, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
@@ -148,6 +150,11 @@ Future<void> _takeFromTheLogbook(
     'CHAT_GPT_DRIVER_SOCKET',
     'CHAT_GPT_DRIVER_CALLER',
     'CHAT_GPT_DRIVER_REASONING_EFFORT',
+    // A pool member with no sign-in would take live allows and end each one
+    // with NothingRan, which the logbook keeps: a rehearsal that spends real
+    // decisions. The rehearsal stays on the socket, where a refusal is a
+    // reply.
+    'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS',
   ]) {
     if (env.containsKey(name)) {
       _fail('$name is set with DRIVER_POOL; a unit names one way');

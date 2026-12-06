@@ -81,17 +81,20 @@ final class ChatGptPlans {
       return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
     }
     final http = directHttpClient();
+    // Looked up beside the call on a client of its own, so the call's close
+    // cannot cut it off; it never throws an Exception. It is awaited only
+    // once the reply is whole, outside [limit], so a slow lookup can't turn
+    // a reply already in hand into a timeout; it bounds itself.
+    final contextWindow = _contextWindow(signIn, model, token);
     try {
-      return await _call(
+      final finish = await _call(
         http,
         token,
         built,
         report,
         '$signIn $model',
-        // Looked up beside the call on a client of its own, so the call's
-        // close cannot cut it off; it never throws an Exception.
-        _contextWindow(signIn, model, token),
       ).timeout(limit);
+      return finish(await contextWindow);
     } on TimeoutException {
       return StoppedPartway(
         why: 'timed out after ${limit.inSeconds}s',
@@ -203,13 +206,14 @@ final class ChatGptPlans {
 
   static const _modelsLimit = Duration(seconds: 15);
 
-  Future<Outcome<ModelReply>> _call(
+  /// Sends the call and reads the stream to its end: the outcome, given the
+  /// plan's context window, which only a whole reply's usage carries.
+  Future<Outcome<ModelReply> Function(int? contextWindow)> _call(
     HttpClient http,
     AccessToken token,
     ({String body, PromptCacheKey key}) built,
     void Function(ReplyArriving piece) report,
     String call,
-    Future<int?> contextWindow,
   ) async {
     final request = await http.postUrl(_endpoint);
     request.headers
@@ -223,7 +227,7 @@ final class ChatGptPlans {
       final text = await utf8.decoder.bind(response).join();
       _log('$call: HTTP ${response.statusCode}: ${_clip(text)}');
       final why = 'chatgpt: HTTP ${response.statusCode}${_errorOf(text)}';
-      return StoppedPartway(why: why, done: null);
+      return (int? _) => StoppedPartway<ModelReply>(why: why, done: null);
     }
     final done = <int, OutputItem>{};
     final arrived = StringBuffer();
@@ -245,30 +249,25 @@ final class ChatGptPlans {
           done[index] = item;
         case Completed(:final output, :final spent):
           _logReasoning(call, spent);
-          return _reply(
-            itemsOf(output),
-            _usage(spent, await contextWindow),
-            call,
-          );
+          final items = itemsOf(output);
+          return (int? window) => _reply(items, _usage(spent, window), call);
         case CutOff(:final output, :final spent, :final reason):
           _log('$call: cut off: $reason');
           _logReasoning(call, spent);
           // Calls in a cut-off reply may be partial, so only its text counts.
-          return Ran(
-            CutOffReply(
-              text: _textOf(itemsOf(output)),
-              usage: _usage(spent, await contextWindow),
-            ),
-          );
+          final text = _textOf(itemsOf(output));
+          return (int? window) =>
+              Ran(CutOffReply(text: text, usage: _usage(spent, window)));
         case Stopped(:final why):
-          return StoppedPartway(why: 'chatgpt: $why', done: null);
+          return (int? _) =>
+              StoppedPartway<ModelReply>(why: 'chatgpt: $why', done: null);
         case Unreadable():
           _log('$call: unreadable event: ${_clip('$data')}');
         case Other():
           break;
       }
     }
-    return const StoppedPartway(
+    return (int? _) => const StoppedPartway<ModelReply>(
       why: 'chatgpt: the stream ended before the reply was whole',
       done: null,
     );

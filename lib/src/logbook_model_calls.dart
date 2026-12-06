@@ -7,7 +7,7 @@ import 'package:is_driver_release_check/is_driver_release_check.dart'
     show TakeBody, TakeNonce;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart'
-    show DecisionBody, Kind;
+    show DecisionBody, DenyHead, Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
@@ -54,10 +54,15 @@ final class AllowedModelCall {
     required void Function(String line) log,
   }) {
     if (entry.kind != Kind.airlockDecisionOnAction) return null;
-    // The head is read first: most decisions are another pool's or denies.
-    if (DecisionBody.parse(entry.body)?.head case AllowHead(pool: final to)
-        when to != pool) {
-      return null;
+    // The head is read first, so denies and other pools' allows, most of
+    // the backlog, skip the JSON.
+    switch (DecisionBody.parse(entry.body)?.head) {
+      case null || DenyHead():
+        return null;
+      case AllowHead(pool: final to) when to != pool:
+        return null;
+      case AllowHead():
+        break;
     }
     final AirlockDecisionOnAction<({Object? json})> decided;
     try {
@@ -66,17 +71,19 @@ final class AllowedModelCall {
         (json) => (json: json),
       );
     } on FormatException catch (e) {
-      if (DecisionBody.parse(entry.body)?.head is AllowHead) {
-        log(
-          'decision ${entry.id.hex}: not a decision the driver reads: '
-          '${e.message}',
-        );
-      }
+      log(
+        'decision ${entry.id.hex}: not a decision the driver reads: '
+        '${e.message}',
+      );
       return null;
     }
     final trajectory = entry.trajectory;
     return switch ((decided.decision, decided.reach, trajectory)) {
       (Deny(), _, _) => null,
+      // The pool is checked again here, where a call is made, so nothing
+      // but this arm decides what this pool acts on.
+      (Allow(addressedTo: AllowHead(pool: final to)), _, _) when to != pool =>
+        null,
       (
         Allow(grantedCall: final granted?),
         CallsTheModel(:final call),
@@ -189,7 +196,10 @@ Future<Outcome<ModelReply>> askAsAllowed(
   }
 }
 
-/// The most a call's texts may hold together, as on the socket.
+/// The most a call's piece entries may hold together, counted as their
+/// JSON bodies after each is fetched. The same figure as the socket's limit
+/// on a whole call, though not the same bytes; a single piece is bounded
+/// only by the logbook's own write limit.
 const maxTexts = 16 << 20;
 
 /// The system prompt and request [call] sends, read through [get]: its

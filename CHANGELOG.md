@@ -2,9 +2,10 @@
 
 ## 0.6.0
 
-- The driver can take model calls from the logbook, as a member of a driver pool, when `DRIVER_POOL` names the pool; unset, it serves the socket as before. With `DRIVER_POOL` set it needs `INVOCATION_ID`, `LOGBOOK_READ_SOCKET` and `LOGBOOK_WRITE_SOCKET`, refuses to start if the socket's or the effort's variables are also set, writes the pool's serving entry, and carries out each model call the airlock allows the pool through `is_allowed_action_taker`.
+- The driver can take model calls from the logbook, as a member of a driver pool, when `DRIVER_POOL` names the pool; unset, it serves the socket as before. With `DRIVER_POOL` set it needs `INVOCATION_ID`, `LOGBOOK_READ_SOCKET` and `LOGBOOK_WRITE_SOCKET`, refuses to start if the socket's, the effort's or the rehearsal's (`CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS`) variables are also set, since a member with no sign-in would end live allows, writes the pool's serving entry, and carries out each model call the airlock allows the pool through `is_allowed_action_taker`.
 - A call's texts are read from the logbook: its `model-request` entry and each `model-request-piece`, each on the decision's own trajectory as the logbook says, joined and checked against their sha256. Anything that fails is `NothingRan`, before anything is sent. The outcome is written after the take, as the airlock writes one.
 - The sign-in, model and effort come from the decision's `grantedCall`. Effort is `is_model_vocabulary`'s `Effort`, sent as spelt, so a granted `xhigh` reaches OpenAI; `CHAT_GPT_DRIVER_REASONING_EFFORT` now also takes `xhigh`, `max` and `ultra`.
+- A whole reply is no longer lost when the plan's context-window lookup is slow: the lookup is awaited after the reply arrives, outside the call's time limit, on the socket and the logbook alike.
 - **Breaking:** `ReasoningEffort` is gone; `ChatGptDriver.start` takes an `Effort`. Asking the model is `ChatGptPlans.ask`, which the socket and the logbook both use.
 
 ## 0.5.0
