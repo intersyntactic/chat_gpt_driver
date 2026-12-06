@@ -13,6 +13,7 @@ import 'loose_fields.dart';
 import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
+import 'socket_answer.dart';
 import 'sign_in_file.dart';
 
 /// The ChatGPT driver: a service on a Unix socket that asks the model
@@ -141,7 +142,7 @@ final class ChatGptDriver {
         bytes.add(chunk);
       }
       if (tooLarge) {
-        _write(socket, const Finished(NothingRan('call too large')));
+        _write(socket, const OutcomeLine(NothingRan('call too large')));
         await socket.close();
         return;
       }
@@ -153,7 +154,7 @@ final class ChatGptDriver {
           ),
         );
       } on FormatException catch (e) {
-        _write(socket, Finished(NothingRan('not a call: ${e.message}')));
+        _write(socket, OutcomeLine(NothingRan('not a call: ${e.message}')));
         await socket.close();
         return;
       }
@@ -162,23 +163,17 @@ final class ChatGptDriver {
         call.model,
         call.systemPrompt,
         call.request,
-        (piece) => _write(socket, Reported(piece)),
+        (piece) => _write(socket, ReplyPieceLine(piece)),
       );
-      _write(socket, Finished(outcome));
+      _write(socket, OutcomeLine(outcome));
       await socket.close();
     } on SocketException {
       socket.destroy();
     }
   }
 
-  static void _write(
-    Socket socket,
-    ProgramMessage<ReplyArriving, ModelReply> message,
-  ) => socket.add(
-    utf8.encode(
-      '${jsonEncode(encodeProgramMessage(message, (piece) => piece.toJson(), (reply) => reply.toJson()))}\n',
-    ),
-  );
+  static void _write(Socket socket, SocketAnswerLine line) =>
+      socket.add(utf8.encode('${jsonEncode(line.toJson())}\n'));
 
   /// Everything up to the POST is [NothingRan]: no request has left. From
   /// the POST on, a failure is [StoppedPartway], whatever the status: the

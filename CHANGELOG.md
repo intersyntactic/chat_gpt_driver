@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- **Breaking:** on `is_outcome_vocabulary` ^0.2.0 and `is_model_vocabulary` ^0.6.0, which the logbook's taker and `is_airlock_api` need. The socket's lines are now this package's own `SocketAnswerLine` (`ReplyPieceLine`, `OutcomeLine`), since 0.2.0 removed `ProgramMessage`. They are byte for byte what 0.1's `encodeProgramMessage` wrote, so the deployed airlock reads them unchanged; a test pins the bytes.
+
 ## 0.4.0
 
 - **Breaking:** `Tokens` has no public constructor; `TokenReply.parse` is the only way to make one, and it refuses an empty access or refresh token, so a `Tokens` never holds one. `ChatGptSignIn.fromTokens` takes the `Tokens` itself, with `idTokenIfNone` and `scopesIfNone` for what the reply may leave out, instead of each field as a loose value.

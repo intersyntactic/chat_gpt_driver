@@ -157,18 +157,18 @@ packages:
     dependency: "direct main"
     description:
       name: is_model_vocabulary
-      sha256: "4c9c32df7f497c0632d275da310851a74411373078d7f24be62649e36a160d89"
+      sha256: "02e23c3cc3fdabe364d252b8c1e8b30493980c8b05e3ed148ad1f80963f3e808"
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.1"
+    version: "0.6.0"
   is_outcome_vocabulary:
     dependency: "direct main"
     description:
       name: is_outcome_vocabulary
-      sha256: ddf762c8201ec6422a12ad10fd591015d875a31a718da54279203147e2e7e199
+      sha256: "29b413d48ab80ba78d1c491030e70115df9f3ab6e2a4bf5729571bce075a64bf"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.2.0"
   is_unix_socket_user_check:
     dependency: "direct main"
     description:
