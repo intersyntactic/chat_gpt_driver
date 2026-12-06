@@ -4,10 +4,19 @@
 library;
 
 export 'src/chat_gpt_driver.dart' show ChatGptDriver;
+export 'src/chat_gpt_plans.dart' show ChatGptPlans;
 export 'src/credential.dart' show ChatGptSignIn, Credential;
+export 'src/logbook_model_calls.dart'
+    show
+        AllowedModelCall,
+        GetsEntry,
+        ModelCallTakeEntries,
+        askAsAllowed,
+        maxTexts,
+        readModelRequestTexts,
+        takerOfAllowedModelCalls;
 export 'src/openai_accounts.dart'
     show TokenRefused, TokenReply, Tokens, openAiResource, requestTokens;
-export 'src/responses_request.dart' show ReasoningEffort;
 export 'src/socket_answer.dart'
     show OutcomeLine, ReplyPieceLine, SocketAnswerLine;
 export 'src/sign_in_file.dart'

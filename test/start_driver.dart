@@ -85,7 +85,7 @@ Future<File> startDriver(
   UserId? caller,
   SocketUserReader? socketUserReader,
   void Function(String line)? log,
-  ReasoningEffort? reasoningEffort,
+  Effort? reasoningEffort,
 }) async {
   final socket = await freshSocket();
   final driver = await ChatGptDriver.start(

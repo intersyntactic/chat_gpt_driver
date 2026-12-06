@@ -971,7 +971,7 @@ void main() {
       final reasoned = await startDriver(
         signIns,
         endpoint: endpoint,
-        reasoningEffort: ReasoningEffort.medium,
+        reasoningEffort: Effort.medium,
       );
       answer = (200, sse([completed('OK', usage)]));
       final request = requestOf([const UserSaid('Hi')]);
