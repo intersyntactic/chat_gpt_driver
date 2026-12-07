@@ -12,8 +12,9 @@
 /// reasons on a `{tools, turns}` call: `low`, `medium` (when unset),
 /// `high`, `xhigh`, `max`, `ultra`, or `off` to send none.
 ///
-/// From the cutover, as a unit of a driver that takes from the
-/// logbook, when `DRIVER_NAME` names the driver:
+/// From the cutover, as a unit of the `chat-gpt-driver` driver, taking from
+/// the logbook, when `DRIVER_NAME` is set. It must name `chat-gpt-driver`:
+/// this program asks only ChatGPT plans, so it never serves another driver.
 ///
 ///     DRIVER_NAME=chat-gpt-driver \
 ///       LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
@@ -43,8 +44,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:is_airlock_api/is_airlock_api.dart'
-    show DriverName, ModelDriver, UnitRun;
+import 'package:is_airlock_api/is_airlock_api.dart' show DriverName, UnitRun;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show ServingRefused;
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
@@ -53,6 +53,9 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 Future<void> main() async {
+  // Watched before anything else, so a stop during start-up is caught
+  // rather than killing the process before it can close.
+  final stop = _stopSignal();
   final env = Platform.environment;
   final state = env['STATE_DIRECTORY'] ?? _fail('STATE_DIRECTORY is not set');
   final directory = Directory(state);
@@ -86,20 +89,21 @@ Future<void> main() async {
   }
   switch (env['DRIVER_NAME']) {
     case null:
-      await _serveTheSocket(env, signIns);
+      await _serveTheSocket(env, signIns, stop);
+    case final name when DriverName.parse(name) == chatGptDriver.name:
+      await _takeFromTheLogbook(env, signIns, stop);
     case final name:
-      await _takeFromTheLogbook(env, signIns, switch (DriverName.parse(name)) {
-        null => _fail('DRIVER_NAME $name is not a driver'),
-        final driver =>
-          ModelDriver.named(driver) ??
-              _fail('DRIVER_NAME $name is a file, program or web driver'),
-      });
+      _fail(
+        'DRIVER_NAME is $name; this program serves only '
+        '${chatGptDriver.name}',
+      );
   }
 }
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
   Map<ModelSignInName, SignInFile> signIns,
+  Future<void> stop,
 ) async {
   final [socket, caller] = [
     for (final name in ['CHAT_GPT_DRIVER_SOCKET', 'CHAT_GPT_DRIVER_CALLER'])
@@ -137,7 +141,7 @@ Future<void> _serveTheSocket(
     'model sign-ins: ${signIns.keys.join(' ')}, '
     'reasoning effort: ${reasoningEffort ?? 'off'}',
   );
-  await _stopSignal();
+  await stop;
   await driver.close();
   exit(0);
 }
@@ -145,7 +149,7 @@ Future<void> _serveTheSocket(
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
   Map<ModelSignInName, SignInFile> signIns,
-  ModelDriver driver,
+  Future<void> stop,
 ) async {
   for (final name in [
     'CHAT_GPT_DRIVER_SOCKET',
@@ -173,20 +177,20 @@ Future<void> _takeFromTheLogbook(
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
   final reader = LogbookReader(readSocket);
   final takeLoop = takeLoopOfAllowedModelCalls(
-    entries: ModelCallTakeEntries(driver, run, user, stdout.writeln),
+    entries: ModelCallTakeEntries(run, user, stdout.writeln),
     subscribe: reader.subscribe,
     write: LogbookWriter(writeSocket).write,
     get: reader.get,
     plans: ChatGptPlans(signIns, log: stdout.writeln),
   );
   stdout.writeln(
-    'taking model calls allowed to ${driver.name} from the logbook as uid $number, '
+    'taking model calls allowed to ${chatGptDriver.name} from the logbook as uid $number, '
     'run ${run.id}, model sign-ins: ${signIns.keys.join(' ')}',
   );
   // close() waits for the calls already being made and their outcomes, so a
   // stop during a call lets it finish rather than spending it twice. run()
   // can return before that, so the exit waits on close(), not on run().
-  final stopped = _stopSignal().then((_) => takeLoop.close());
+  final stopped = stop.then((_) => takeLoop.close());
   try {
     await takeLoop.run();
   } on ServingRefused catch (e) {

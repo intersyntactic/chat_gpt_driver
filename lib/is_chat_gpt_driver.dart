@@ -9,6 +9,7 @@ export 'src/credential.dart' show ChatGptSignIn, Credential;
 export 'src/logbook_model_calls.dart'
     show
         GetsEntry,
+        chatGptDriver,
         ModelCallTakeEntries,
         ModelCallToTake,
         askAsAllowed,

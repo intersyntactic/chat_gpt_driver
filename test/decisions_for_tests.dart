@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart' show chatGptDriver;
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:test/test.dart';
 
-/// The driver these tests serve, and another model driver.
-final chatGptDriver = ModelDriver.named(DriverName.parse('chat-gpt-driver')!)!;
+/// A model driver other than the one this program serves.
 final claudeCodeDriver = ModelDriver.named(
   DriverName.parse('claude-code-driver')!,
 )!;

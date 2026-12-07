@@ -93,17 +93,13 @@ void main() {
       ...sockets,
     }, 'INVOCATION_ID is not a run id');
 
-    refuses('naming no driver', {
-      'DRIVER_NAME': 'two words',
-      'INVOCATION_ID': run,
-      ...sockets,
-    }, 'is not a driver');
-
-    refuses('naming a driver no model call is addressed to', {
-      'DRIVER_NAME': 'web-driver',
-      'INVOCATION_ID': run,
-      ...sockets,
-    }, 'DRIVER_NAME web-driver is a file, program or web driver');
+    for (final other in ['two words', 'web-driver', 'claude-code-driver']) {
+      refuses('naming $other, which is not the driver it serves', {
+        'DRIVER_NAME': other,
+        'INVOCATION_ID': run,
+        ...sockets,
+      }, 'DRIVER_NAME is $other; this program serves only chat-gpt-driver');
+    }
 
     refuses('without the logbook\'s read socket', {
       'DRIVER_NAME': 'chat-gpt-driver',

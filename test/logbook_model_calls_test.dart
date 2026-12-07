@@ -85,7 +85,7 @@ void main() {
 
   setUp(() {
     logged = [];
-    entries = ModelCallTakeEntries(driver, run, me, logged.add);
+    entries = ModelCallTakeEntries(run, me, logged.add);
   });
 
   group('an allow is read as a model call', () {
@@ -482,7 +482,7 @@ void main() {
         ).toJson(),
         'request',
       );
-      final call = ModelCallTakeEntries(driver, run, me, (_) {}).allowed(
+      final call = ModelCallTakeEntries(run, me, (_) {}).allowed(
         decisionEntry(
           allowToCall(request: requestEntry, granted: granted).body,
         ),

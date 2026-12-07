@@ -170,7 +170,7 @@ void main() {
     final signInDir = Directory('${dir.path}/signins')..createSync();
     final logged = <String>[];
     final takeLoop = takeLoopOfAllowedModelCalls(
-      entries: ModelCallTakeEntries(driver, run, myUid, logged.add),
+      entries: ModelCallTakeEntries(run, myUid, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
       get: reader.get,
@@ -201,12 +201,7 @@ void main() {
     final take = (await reader.get(outcome.previous!)) as GotEntry;
     expect(take.entry.kind, Kind.take);
     expect(
-      ModelCallTakeEntries(
-        driver,
-        run,
-        myUid,
-        (_) {},
-      ).readTake(take.entry)!.byThisUnit,
+      ModelCallTakeEntries(run, myUid, (_) {}).readTake(take.entry)!.byThisUnit,
       isTrue,
     );
 

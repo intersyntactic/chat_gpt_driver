@@ -14,7 +14,11 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
 
 import 'chat_gpt_plans.dart';
 
-/// A model call the airlock allowed this driver, as its decision
+/// The one driver this program serves. It asks only ChatGPT plans, so it
+/// never takes a call allowed to another model driver.
+final chatGptDriver = ModelDriver.named(DriverName.parse('chat-gpt-driver')!)!;
+
+/// A model call the airlock allowed [chatGptDriver], as its decision
 /// entry holds it. It's small on purpose: the take loop keeps every allow it
 /// sees for the life of the process, so the texts are read only when the
 /// call is acted on.
@@ -39,24 +43,26 @@ final class ModelCallToTake {
   /// The sign-in, model and effort the call goes out as.
   final CallSettingsGranted granted;
 
-  /// [entry] read as a model call allowed to [driver]. Null when it is not a
-  /// decision, is a deny, or is an allow to another driver, all of which are
-  /// ordinary; also null, with why given to [log], when it is a decision
-  /// that can't be read, or an allow to [driver] that is not a model call on
+  /// [entry] read as a model call allowed to [chatGptDriver]. Null when it is
+  /// not a decision, is a deny, or is an allow to another driver, all of which
+  /// are ordinary; also null, with why given to [log], when it is a decision
+  /// that can't be read, or an allow to [chatGptDriver] that is not a model call on
   /// a trajectory's chain, since the driver can do nothing with either and
   /// the airlock ends an allow at its valid-until.
   ///
   /// The one place a decision is read, so a change to the decision's shape
   /// changes only this.
   static ModelCallToTake? read(
-    Entry entry,
-    ModelDriver driver, {
+    Entry entry, {
     required void Function(String line) log,
   }) {
     if (entry.kind != Kind.airlockDecisionOnAction) return null;
     final ReadForDriver decided;
     try {
-      decided = AirlockDecisionOnAction.readForDriver(entry.body, driver);
+      decided = AirlockDecisionOnAction.readForDriver(
+        entry.body,
+        chatGptDriver,
+      );
     } on FormatException catch (e) {
       log('decision ${entry.id.hex}: unreadable: ${e.message}');
       return null;
@@ -78,7 +84,7 @@ final class ModelCallToTake {
         ),
       (ForThisDriver(), _) => () {
         log(
-          'decision ${entry.id.hex}: an allow to ${driver.name} that is not a '
+          'decision ${entry.id.hex}: an allow to ${chatGptDriver.name} that is not a '
           'model call on a trajectory\'s chain',
         );
         return null;
@@ -91,18 +97,16 @@ final class ModelCallToTake {
 typedef GetsEntry = Future<Got> Function(ObjectId entry);
 
 /// The decision, take, serving and outcome entries of one ChatGPT driver
-/// process: [run] of a unit of [driver], running as [user].
+/// process: [run] of a unit of [chatGptDriver], running as [user].
 final class ModelCallTakeEntries
     implements ReadsAndWritesTakeEntries<ModelCallToTake, ModelReply> {
-  /// [log] gets why a decision, or an allow to [driver], couldn't be read.
-  ModelCallTakeEntries(this.driver, UnitRun run, this.user, this._log)
+  /// [log] gets why a decision, or an allow to [chatGptDriver], couldn't be
+  /// read.
+  ModelCallTakeEntries(UnitRun run, this.user, this._log)
     : _serving = OtherDriverProcessServing.of(
-        driver.name,
+        chatGptDriver.name,
         run,
       )!; // a model driver is no program driver
-
-  /// The model driver this process serves.
-  final ModelDriver driver;
 
   final OtherDriverProcessServing _serving;
 
@@ -124,7 +128,7 @@ final class ModelCallTakeEntries
 
   @override
   ModelCallToTake? allowed(Entry entry) =>
-      ModelCallToTake.read(entry, driver, log: _log);
+      ModelCallToTake.read(entry, log: _log);
 
   /// A model call changes nothing in the world, so a later life finishes an
   /// earlier life's unfinished call by asking again, rather than recording
@@ -318,7 +322,7 @@ GetsEntry retryingBriefFailures(
 };
 
 /// The take loop that carries out every model call the airlock allows
-/// [entries]' driver, asking through [plans] and reading each call's texts
+/// [chatGptDriver], asking through [plans] and reading each call's texts
 /// through [get], retrying its brief failures ([retryingBriefFailures]).
 DriverUnitTakeLoop<ModelCallToTake, ModelReply> takeLoopOfAllowedModelCalls({
   required ModelCallTakeEntries entries,
