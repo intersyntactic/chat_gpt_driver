@@ -179,7 +179,7 @@ Future<Outcome<ModelReply>> askAsAllowed(
         settings.signIn,
         settings.model,
         systemPrompt,
-        request,
+        request.encode(),
         effort: call.granted.effort,
       );
     case NothingRan(:final why) || StoppedPartway(:final why):
@@ -196,15 +196,15 @@ const maxTexts = 16 << 20;
 /// The system prompt and request [call] sends, read through [get]: its
 /// [ModelRequestFromPieces] entry, then each piece, each on [call]'s own
 /// trajectory's chain as the logbook says, each text joined and checked
-/// against its sha256. [NothingRan] with why when any of that fails, since
-/// nothing has been sent.
+/// against its sha256, and the request read as a `{tools, turns}`
+/// [ModelRequest]: the logbook carries no other form, and an input array
+/// would go out without the granted effort. [NothingRan] with why when any
+/// of that fails, since nothing has been sent.
 ///
 /// The airlock checks the same before it allows; this is the driver's own
 /// check of what it is about to send.
-Future<Outcome<({String systemPrompt, String request})>> readModelRequestTexts(
-  ModelCallToTake call,
-  GetsEntry get,
-) async {
+Future<Outcome<({String systemPrompt, ModelRequest request})>>
+readModelRequestTexts(ModelCallToTake call, GetsEntry get) async {
   try {
     final Uint8List requestBytes;
     switch (await _bodyOnChain(
@@ -268,7 +268,13 @@ Future<Outcome<({String systemPrompt, String request})>> readModelRequestTexts(
       case NothingRan(:final why) || StoppedPartway(:final why):
         return NothingRan('request: $why');
     }
-    return Ran((systemPrompt: systemPrompt, request: requestText));
+    final ModelRequest turns;
+    try {
+      turns = ModelRequest.decode(requestText);
+    } on FormatException catch (e) {
+      return NothingRan('request: not a {tools, turns} request: ${e.message}');
+    }
+    return Ran((systemPrompt: systemPrompt, request: turns));
   } on ReadFailure catch (e) {
     return NothingRan('could not read the model request: $e');
   }

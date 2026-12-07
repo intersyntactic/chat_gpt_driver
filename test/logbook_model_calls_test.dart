@@ -258,16 +258,33 @@ void main() {
     setUp(() => logbook = {});
 
     test('are each piece joined in order', () async {
+      final turns = ModelRequest(
+        tools: const [],
+        turns: const [UserSaid('Hi')],
+      ).encode();
+      final cut = turns.length ~/ 2;
       requestFor(
         textOf(['You are ', 'Cam.']),
-        textOf(['[{"role":', '"user"}]']),
+        textOf([turns.substring(0, cut), turns.substring(cut)]),
       );
       final read = await readModelRequestTexts(call, get);
-      expect((read as Ran<({String systemPrompt, String request})>).output, (
-        systemPrompt: 'You are Cam.',
-        request: '[{"role":"user"}]',
-      ));
+      final output =
+          (read as Ran<({String systemPrompt, ModelRequest request})>).output;
+      expect(output.systemPrompt, 'You are Cam.');
+      expect(output.request.encode(), turns);
     });
+
+    test(
+      'refuse an input array, which would go without the granted effort',
+      () async {
+        requestFor(textOf(['You are Cam.']), textOf(['[{"role":"user"}]']));
+        final read = await readModelRequestTexts(call, get);
+        expect(
+          (read as NothingRan).why,
+          contains('not a {tools, turns} request'),
+        );
+      },
+    );
 
     test('refuse a piece on another trajectory\'s chain', () async {
       requestFor(
