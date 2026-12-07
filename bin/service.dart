@@ -1,5 +1,6 @@
-/// Runs the ChatGPT driver, a service on a Unix socket that carries out
-/// model calls for one user:
+/// Runs the ChatGPT driver, which carries out model calls one of two ways.
+///
+/// Today, as a service on a Unix socket for one user:
 ///
 ///     CHAT_GPT_DRIVER_SOCKET=/run/intersyntactic-chat-gpt-driver/chat-gpt-driver.sock \
 ///       CHAT_GPT_DRIVER_CALLER=airlock \
@@ -7,43 +8,56 @@
 ///       chat_gpt_driver
 ///
 /// `CHAT_GPT_DRIVER_CALLER` is the one user, by name or id, whose calls it
-/// carries out. systemd sets `STATE_DIRECTORY` from `StateDirectory=`: it
+/// carries out. `CHAT_GPT_DRIVER_REASONING_EFFORT` is how hard the model
+/// reasons on a `{tools, turns}` call: `low`, `medium` (when unset),
+/// `high`, `xhigh`, `max`, `ultra`, or `off` to send none.
+///
+/// From the cutover, as a unit of the `chat-gpt-driver` driver, taking from
+/// the logbook, when `DRIVER_NAME` is set. It must name `chat-gpt-driver`:
+/// this program asks only ChatGPT plans, so it never serves another driver.
+///
+///     DRIVER_NAME=chat-gpt-driver \
+///       LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
+///       LOGBOOK_WRITE_SOCKET=/run/intersyntactic-logbook/logbook.sock \
+///       STATE_DIRECTORY=/var/lib/intersyntactic-chat-gpt-driver \
+///       chat_gpt_driver
+///
+/// Then it needs systemd's `INVOCATION_ID`, writes the driver's serving entry
+/// once its start checks pass, and carries out each model call the airlock
+/// allows the driver, at the effort the call's grant names. The socket's
+/// variables, the effort variable and the rehearsal variable must be unset:
+/// a unit names one way.
+///
+/// Either way, systemd sets `STATE_DIRECTORY` from `StateDirectory=`: it
 /// holds one sign-in per file, which the driver rewrites on every refresh,
-/// so it must be the driver's own and closed to everyone else.
+/// so it must be the driver's own and closed to everyone else. With no
+/// sign-ins it will not start. On the socket only,
+/// `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS=1` lets it start anyway and refuse
+/// every call, so a rehearsal can prove the binary, sandbox and socket
+/// without ever holding a live sign-in.
 ///
-/// With no sign-ins it will not start, unless `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS=1`:
-/// then it listens and refuses every call, so a rehearsal can prove the
-/// binary, sandbox and socket without ever holding a live sign-in.
-///
-/// `CHAT_GPT_DRIVER_REASONING_EFFORT` is how hard the model reasons on a
-/// `{tools, turns}` call: `low`, `medium` (when unset), `high`, or `off` to
-/// send none.
-///
-/// Exits 78 when it cannot start as configured, and closes cleanly on
-/// SIGTERM or SIGINT.
+/// Exits 78 when it cannot start as configured, or when the logbook refuses
+/// its serving entry or its subscription, which a restart would not change.
+/// Closes cleanly on SIGTERM or SIGINT.
 library;
 
 import 'dart:async';
 import 'dart:io';
 
+import 'package:is_airlock_api/is_airlock_api.dart' show DriverName, UnitRun;
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+    show ServingRefused;
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
+import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 Future<void> main() async {
+  // Watched before anything else, so a stop during start-up is caught
+  // rather than killing the process before it can close.
+  final stop = _stopSignal();
   final env = Platform.environment;
-  final [socket, caller, state] = [
-    for (final name in [
-      'CHAT_GPT_DRIVER_SOCKET',
-      'CHAT_GPT_DRIVER_CALLER',
-      'STATE_DIRECTORY',
-    ])
-      env[name] ?? _fail('$name is not set'),
-  ];
-  final number = _uidOf(caller) ?? _fail('no user $caller');
-  final uid =
-      UserId.parse(number) ??
-      _fail('$caller is uid $number, which names no one user');
+  final state = env['STATE_DIRECTORY'] ?? _fail('STATE_DIRECTORY is not set');
   final directory = Directory(state);
   final stat = directory.statSync();
   if (stat.type != FileSystemEntityType.directory) {
@@ -65,18 +79,6 @@ Future<void> main() async {
     '1' => true,
     final other => _fail('CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS is $other, not 1'),
   };
-  // wire-ok: an environment variable, read once here.
-  final reasoningEffort = switch (env['CHAT_GPT_DRIVER_REASONING_EFFORT']) {
-    null => ReasoningEffort.medium,
-    'off' => null,
-    final name =>
-      ReasoningEffort.parse(name) ??
-          _fail(
-            'CHAT_GPT_DRIVER_REASONING_EFFORT is $name, not '
-            '${[for (final e in ReasoningEffort.values) e.name].join(', ')} '
-            'or off',
-          ),
-  };
   if (signIns.isEmpty && !allowNoSignIns) {
     _fail('no model sign-ins in $state');
   }
@@ -85,6 +87,43 @@ Future<void> main() async {
       _fail('$name was signed in without ${ChatGptSignIn.planScope}');
     }
   }
+  switch (env['DRIVER_NAME']) {
+    case null:
+      await _serveTheSocket(env, signIns, stop);
+    case final name when DriverName.parse(name) == chatGptDriver.name:
+      await _takeFromTheLogbook(env, signIns, stop);
+    case final name:
+      _fail(
+        'DRIVER_NAME is $name; this program serves only '
+        '${chatGptDriver.name}',
+      );
+  }
+}
+
+Future<void> _serveTheSocket(
+  Map<String, String> env,
+  Map<ModelSignInName, SignInFile> signIns,
+  Future<void> stop,
+) async {
+  final [socket, caller] = [
+    for (final name in ['CHAT_GPT_DRIVER_SOCKET', 'CHAT_GPT_DRIVER_CALLER'])
+      env[name] ?? _fail('$name is not set'),
+  ];
+  final number = _uidOf(caller) ?? _fail('no user $caller');
+  final uid =
+      UserId.parse(number) ??
+      _fail('$caller is uid $number, which names no one user');
+  // wire-ok: an environment variable, read once here.
+  final reasoningEffort = switch (env['CHAT_GPT_DRIVER_REASONING_EFFORT']) {
+    null => Effort.medium,
+    'off' => null,
+    final name =>
+      Effort.known.where((e) => e.wire == name).firstOrNull ??
+          _fail(
+            'CHAT_GPT_DRIVER_REASONING_EFFORT is $name, not '
+            '${Effort.known.join(', ')} or off',
+          ),
+  };
   final ChatGptDriver driver;
   try {
     driver = await ChatGptDriver.start(
@@ -100,18 +139,83 @@ Future<void> main() async {
   stdout.writeln(
     'listening on $socket for $caller, '
     'model sign-ins: ${signIns.keys.join(' ')}, '
-    'reasoning effort: ${reasoningEffort?.name ?? 'off'}',
+    'reasoning effort: ${reasoningEffort ?? 'off'}',
   );
+  await stop;
+  await driver.close();
+  exit(0);
+}
+
+Future<void> _takeFromTheLogbook(
+  Map<String, String> env,
+  Map<ModelSignInName, SignInFile> signIns,
+  Future<void> stop,
+) async {
+  for (final name in [
+    'CHAT_GPT_DRIVER_SOCKET',
+    'CHAT_GPT_DRIVER_CALLER',
+    'CHAT_GPT_DRIVER_REASONING_EFFORT',
+    // A driver unit with no sign-in would take live allows and end each one
+    // with NothingRan, which the logbook keeps: a rehearsal that spends real
+    // decisions. The rehearsal stays on the socket, where a refusal is a
+    // reply.
+    'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS',
+  ]) {
+    if (env.containsKey(name)) {
+      _fail('$name is set with DRIVER_NAME; a unit names one way');
+    }
+  }
+  final run =
+      UnitRun.fromEnvironment(env) ??
+      _fail('INVOCATION_ID is not a run id (${env['INVOCATION_ID']})');
+  final [readSocket, writeSocket] = [
+    for (final name in ['LOGBOOK_READ_SOCKET', 'LOGBOOK_WRITE_SOCKET'])
+      env[name] ?? _fail('$name is not set'),
+  ];
+  final number = _ownUid();
+  final user =
+      UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
+  final reader = LogbookReader(readSocket);
+  final takeLoop = takeLoopOfAllowedModelCalls(
+    entries: ModelCallTakeEntries(run, user, stdout.writeln),
+    subscribe: reader.subscribe,
+    write: LogbookWriter(writeSocket).write,
+    get: reader.get,
+    plans: ChatGptPlans(signIns, log: stdout.writeln),
+  );
+  stdout.writeln(
+    'taking model calls allowed to ${chatGptDriver.name} from the logbook as uid $number, '
+    'run ${run.id}, model sign-ins: ${signIns.keys.join(' ')}',
+  );
+  // close() waits for the calls already being made and their outcomes, so a
+  // stop during a call lets it finish rather than spending it twice. run()
+  // can return before that, so the exit waits on close(), not on run().
+  final stopped = stop.then((_) => takeLoop.close());
+  try {
+    await takeLoop.run();
+  } on ServingRefused catch (e) {
+    _fail('$e');
+  } on ReadRefused catch (e) {
+    _fail('the logbook refused its subscription: ${e.why}');
+  }
+  await stopped;
+  exit(0);
+}
+
+/// Completes on the first SIGTERM or SIGINT.
+Future<void> _stopSignal() {
   final stop = Completer<void>();
   for (final signal in [ProcessSignal.sigterm, ProcessSignal.sigint]) {
     signal.watch().listen((_) {
       if (!stop.isCompleted) stop.complete();
     });
   }
-  await stop.future;
-  await driver.close();
-  exit(0);
+  return stop.future;
 }
+
+int _ownUid() =>
+    int.tryParse(Process.runSync('id', ['-u']).stdout.toString().trim()) ??
+    _fail('id -u gave no uid');
 
 int? _uidOf(String user) {
   if (int.tryParse(user) case final uid?) return uid;

@@ -49,7 +49,10 @@ void main() {
 
   test('a line of another kind, or with an extra key, is refused', () {
     expect(
-      () => SocketAnswerLine.fromJson({'kind': 'progress', 'progress': <String, Object?>{}}),
+      () => SocketAnswerLine.fromJson({
+        'kind': 'progress',
+        'progress': <String, Object?>{},
+      }),
       throwsFormatException,
     );
     expect(

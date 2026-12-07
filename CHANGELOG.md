@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- The driver can take model calls from the logbook, as a unit of a driver, when `DRIVER_NAME` names the driver; unset, it serves the socket as before. With `DRIVER_NAME` set it needs `INVOCATION_ID`, `LOGBOOK_READ_SOCKET` and `LOGBOOK_WRITE_SOCKET`, refuses to start if the socket's, the effort's or the rehearsal's (`CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS`) variables are also set, since a unit with no sign-in would end live allows, writes its driver process serving entry, and carries out each model call the airlock allows the driver through `is_driver_unit_take_loop`.
+- A call's texts are read from the logbook: its `model-request` entry and each `model-request-piece`, each on the decision's own trajectory as the logbook says, joined and checked against their sha256. Anything that fails is `NothingRan`, before anything is sent. The outcome is written after the take, as the airlock writes one.
+- The sign-in, model and effort come from the decision's `grantedCall`. Effort is `is_model_vocabulary`'s `Effort`, sent as spelt, so a granted `xhigh` reaches OpenAI; `CHAT_GPT_DRIVER_REASONING_EFFORT` now also takes `xhigh`, `max` and `ultra`.
+- A whole reply is no longer lost when the plan's context-window lookup is slow: the lookup is awaited after the reply arrives, outside the call's time limit, on the socket and the logbook alike.
+- **Breaking:** `ReasoningEffort` is gone; `ChatGptDriver.start` takes an `Effort`. Asking the model is `ChatGptPlans.ask`, which the socket and the logbook both use.
+- On `is_airlock_api` ^0.34.0, `is_logbook_format` ^0.5.0, `is_logbook_client` ^0.11.0 and `is_driver_version_check` ^0.4.0. A decision is read with `readForDriver`: one switch takes an allow of a model call to this driver, and skips a deny or another driver's allow. Every decision is read whole, so one that can't be read is logged whichever driver it is for.
+- `DRIVER_NAME` must name a model driver; a file, program or web driver is refused at start.
+
 ## 0.5.0
 
 - **Breaking:** on `is_outcome_vocabulary` ^0.2.0 and `is_model_vocabulary` ^0.6.0, which the logbook's taker and `is_airlock_api` need. The socket's lines are now this package's own `SocketAnswerLine` (`ReplyPieceLine`, `OutcomeLine`), since 0.2.0 removed `ProgramMessage`. They are byte for byte what 0.1's `encodeProgramMessage` wrote, so the deployed airlock reads them unchanged; a test pins the bytes.

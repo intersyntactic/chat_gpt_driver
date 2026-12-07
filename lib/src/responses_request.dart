@@ -24,7 +24,7 @@ import 'prompt_cache_key.dart';
   ModelName model,
   String systemPrompt,
   String request, {
-  ReasoningEffort? effort,
+  Effort? effort,
 }) {
   final Object? json;
   try {
@@ -66,22 +66,14 @@ import 'prompt_cache_key.dart';
   };
 }
 
-/// How hard the model reasons before it answers, sent as
-/// `reasoning.effort`. With none sent, the model may not reason at all.
-enum ReasoningEffort {
-  low,
-  medium,
-  high;
-
-  /// The effort named [name], or null when none is.
-  static ReasoningEffort? parse(String name) => values.asNameMap()[name];
-}
-
+/// [effort] is sent as `reasoning.effort`, spelt as given; a level the
+/// model doesn't take fails the call at OpenAI. With none sent, the model
+/// may not reason at all.
 ({String body, PromptCacheKey key}) _fromTurns(
   ModelName model,
   String systemPrompt,
   ModelRequest request,
-  ReasoningEffort? effort,
+  Effort? effort,
 ) {
   if (request.turns.isEmpty) {
     throw const FormatException('request has no turns');
@@ -129,7 +121,7 @@ enum ReasoningEffort {
     // Without this, store:false gives reasoning items with nothing in
     // them to send back, and the model loses its reasoning at every call.
     'include': ['reasoning.encrypted_content'],
-    if (effort != null) 'reasoning': {'effort': effort.name},
+    if (effort != null) 'reasoning': {'effort': effort.wire},
     'input': input,
   });
   return (body: body, key: key);
