@@ -157,18 +157,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_airlock_api
-      sha256: "3b9246503a3eb9322e76231af4ab9a980a52fb4f6a95c260721ed334bd357721"
+      sha256: "092caac0a77143bbeb3a5a66f903604d7ff6bddf10fbcda45aee87b1fc6338a2"
       url: "https://pub.dev"
     source: hosted
-    version: "0.33.0"
-  is_allowed_action_taker:
-    dependency: "direct main"
-    description:
-      name: is_allowed_action_taker
-      sha256: "9eb608856e10f2c556e002fd538d6922a56cafd66f3fd7bef28976bfc65dd164"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.0"
+    version: "0.34.0"
   is_content_id:
     dependency: "direct main"
     description:
@@ -185,14 +177,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.6.0"
-  is_driver_release_check:
+  is_driver_unit_take_loop:
     dependency: "direct main"
     description:
-      name: is_driver_release_check
-      sha256: b809f0a530d24d095527fc0bf70c9f1a82d721787bb7af26125ee08fb40c33d4
+      name: is_driver_unit_take_loop
+      sha256: "6ab3a33d010e39c9d83585fd22a06b33fe6e3e7024e14f620383535580170be7"
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.2"
+    version: "0.2.0"
+  is_driver_version_check:
+    dependency: "direct main"
+    description:
+      name: is_driver_version_check
+      sha256: "6f72e2491a1f8ddfff80e9c52fd1c1835c639330b2f4e5da0c63ae0463056ed0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.4.0"
   is_file_request_vocabulary:
     dependency: transitive
     description:
@@ -205,26 +205,26 @@ packages:
     dependency: "direct dev"
     description:
       name: is_logbook
-      sha256: ed9a5b4d9931bac5afdefa406b8ee304c57d20aa1fbfc1e13191bb9ecdb1fcc0
+      sha256: "9131a626bdf69132872dcd4aa7c4034c6fa6998e6cdb89c131f0ca60ce2d76f8"
       url: "https://pub.dev"
     source: hosted
-    version: "0.9.0"
+    version: "0.10.0"
   is_logbook_client:
     dependency: "direct main"
     description:
       name: is_logbook_client
-      sha256: b8298fa64bd3f0d2e5c903a4c57ffdc2f02e1c6d9159a6b16dbbbb30ab27d7b4
+      sha256: "517a64808b6a6727589c73b960d55332302fe3e67e2e81493297bbc6ff82465f"
       url: "https://pub.dev"
     source: hosted
-    version: "0.10.1"
+    version: "0.11.0"
   is_logbook_format:
     dependency: "direct main"
     description:
       name: is_logbook_format
-      sha256: ed6160983861d786997219eddf657ace94427b28212fd31ec2fe1604efdf1a86
+      sha256: "02607f5d9a48d95d6e65555f885437f7915b881ca323ddb086d47c1a296b7565"
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.0"
+    version: "0.5.0"
   is_model_vocabulary:
     dependency: "direct main"
     description:
@@ -277,10 +277,10 @@ packages:
     dependency: transitive
     description:
       name: is_sign_in_vocabulary
-      sha256: "3c18ba187d745a7fc1071df8d2fde0a7cb366bb6884c8bdd198cda407cc3f5e5"
+      sha256: "8506316d3a2356cf451f6f2bfaeca94ce1b634243783f5de0a43e7d5a29e0ca9"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.3"
+    version: "0.1.4"
   is_unix_socket_user_check:
     dependency: "direct main"
     description:

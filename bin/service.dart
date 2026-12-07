@@ -12,18 +12,18 @@
 /// reasons on a `{tools, turns}` call: `low`, `medium` (when unset),
 /// `high`, `xhigh`, `max`, `ultra`, or `off` to send none.
 ///
-/// From the cutover, as a member of a driver pool that takes from the
-/// logbook, when `DRIVER_POOL` names the pool:
+/// From the cutover, as a unit of a driver that takes from the
+/// logbook, when `DRIVER_NAME` names the driver:
 ///
-///     DRIVER_POOL=chat-gpt-driver \
+///     DRIVER_NAME=chat-gpt-driver \
 ///       LOGBOOK_READ_SOCKET=/run/intersyntactic-logbook-read/logbook.sock \
 ///       LOGBOOK_WRITE_SOCKET=/run/intersyntactic-logbook/logbook.sock \
 ///       STATE_DIRECTORY=/var/lib/intersyntactic-chat-gpt-driver \
 ///       chat_gpt_driver
 ///
-/// Then it needs systemd's `INVOCATION_ID`, writes the pool's serving entry
+/// Then it needs systemd's `INVOCATION_ID`, writes the driver's serving entry
 /// once its start checks pass, and carries out each model call the airlock
-/// allows the pool, at the effort the call's grant names. The socket's
+/// allows the driver, at the effort the call's grant names. The socket's
 /// variables, the effort variable and the rehearsal variable must be unset:
 /// a unit names one way.
 ///
@@ -44,8 +44,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
-    show DriverPoolName, ModelPool, UnitRun;
-import 'package:is_allowed_action_taker/is_allowed_action_taker.dart'
+    show DriverName, ModelDriver, UnitRun;
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show ServingRefused;
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
@@ -84,17 +84,15 @@ Future<void> main() async {
       _fail('$name was signed in without ${ChatGptSignIn.planScope}');
     }
   }
-  switch (env['DRIVER_POOL']) {
+  switch (env['DRIVER_NAME']) {
     case null:
       await _serveTheSocket(env, signIns);
     case final name:
-      await _takeFromTheLogbook(env, signIns, switch (DriverPoolName.parse(
-        name,
-      )) {
-        null => _fail('DRIVER_POOL $name is not a pool'),
-        final pool =>
-          ModelPool.named(pool) ??
-              _fail('DRIVER_POOL $name is a file, program or web pool'),
+      await _takeFromTheLogbook(env, signIns, switch (DriverName.parse(name)) {
+        null => _fail('DRIVER_NAME $name is not a driver'),
+        final driver =>
+          ModelDriver.named(driver) ??
+              _fail('DRIVER_NAME $name is a file, program or web driver'),
       });
   }
 }
@@ -147,20 +145,20 @@ Future<void> _serveTheSocket(
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
   Map<ModelSignInName, SignInFile> signIns,
-  ModelPool pool,
+  ModelDriver driver,
 ) async {
   for (final name in [
     'CHAT_GPT_DRIVER_SOCKET',
     'CHAT_GPT_DRIVER_CALLER',
     'CHAT_GPT_DRIVER_REASONING_EFFORT',
-    // A pool member with no sign-in would take live allows and end each one
+    // A driver unit with no sign-in would take live allows and end each one
     // with NothingRan, which the logbook keeps: a rehearsal that spends real
     // decisions. The rehearsal stays on the socket, where a refusal is a
     // reply.
     'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS',
   ]) {
     if (env.containsKey(name)) {
-      _fail('$name is set with DRIVER_POOL; a unit names one way');
+      _fail('$name is set with DRIVER_NAME; a unit names one way');
     }
   }
   final run =
@@ -174,23 +172,23 @@ Future<void> _takeFromTheLogbook(
   final user =
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
   final reader = LogbookReader(readSocket);
-  final taker = takerOfAllowedModelCalls(
-    entries: ModelCallTakeEntries(pool, run, user, stdout.writeln),
+  final takeLoop = takeLoopOfAllowedModelCalls(
+    entries: ModelCallTakeEntries(driver, run, user, stdout.writeln),
     subscribe: reader.subscribe,
     write: LogbookWriter(writeSocket).write,
     get: reader.get,
     plans: ChatGptPlans(signIns, log: stdout.writeln),
   );
   stdout.writeln(
-    'taking model calls allowed to ${pool.name} from the logbook as uid $number, '
+    'taking model calls allowed to ${driver.name} from the logbook as uid $number, '
     'run ${run.id}, model sign-ins: ${signIns.keys.join(' ')}',
   );
   // close() waits for the calls already being made and their outcomes, so a
   // stop during a call lets it finish rather than spending it twice. run()
   // can return before that, so the exit waits on close(), not on run().
-  final stopped = _stopSignal().then((_) => taker.close());
+  final stopped = _stopSignal().then((_) => takeLoop.close());
   try {
-    await taker.run();
+    await takeLoop.run();
   } on ServingRefused catch (e) {
     _fail('$e');
   } on ReadRefused catch (e) {

@@ -16,18 +16,18 @@ environment:
 dependencies:
   checked_json: ^0.5.0
   crypto: ^3.0.7
-  is_airlock_api: ^0.33.0
-  is_allowed_action_taker: ^0.1.0
+  is_airlock_api: ^0.34.0
+  is_driver_unit_take_loop: ^0.2.0
   is_content_id: ^0.2.0
-  is_driver_release_check: ^0.3.2
-  is_logbook_client: ^0.10.0
-  is_logbook_format: ^0.3.0
+  is_driver_version_check: ^0.4.0
+  is_logbook_client: ^0.11.0
+  is_logbook_format: ^0.5.0
   is_outcome_vocabulary: ^0.2.0
   is_model_vocabulary: ^0.6.0
   is_unix_socket_user_check: ^0.2.1
 
 dev_dependencies:
-  is_logbook: ^0.9.0
+  is_logbook: ^0.10.0
   is_pool_user_vocabulary: ^0.2.0
   is_relative_path_vocabulary: ^0.2.1
   lints: ^6.1.0

@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
-import 'package:is_allowed_action_taker/is_allowed_action_taker.dart';
-import 'package:is_driver_release_check/is_driver_release_check.dart'
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart';
+import 'package:is_driver_version_check/is_driver_version_check.dart'
     show TakeBody, TakeNonce;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
@@ -14,8 +14,8 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
 
 import 'chat_gpt_plans.dart';
 
-/// A model call the airlock allowed this driver's pool, as its decision
-/// entry holds it. It's small on purpose: the taker keeps every allow it
+/// A model call the airlock allowed this driver, as its decision
+/// entry holds it. It's small on purpose: the take loop keeps every allow it
 /// sees for the life of the process, so the texts are read only when the
 /// call is acted on.
 final class ModelCallToTake {
@@ -39,10 +39,10 @@ final class ModelCallToTake {
   /// The sign-in, model and effort the call goes out as.
   final CallSettingsGranted granted;
 
-  /// [entry] read as a model call allowed to [pool]. Null when it is not a
-  /// decision, is a deny, or is an allow to another pool, all of which are
+  /// [entry] read as a model call allowed to [driver]. Null when it is not a
+  /// decision, is a deny, or is an allow to another driver, all of which are
   /// ordinary; also null, with why given to [log], when it is a decision
-  /// that can't be read, or an allow to [pool] that is not a model call on
+  /// that can't be read, or an allow to [driver] that is not a model call on
   /// a trajectory's chain, since the driver can do nothing with either and
   /// the airlock ends an allow at its valid-until.
   ///
@@ -50,21 +50,21 @@ final class ModelCallToTake {
   /// changes only this.
   static ModelCallToTake? read(
     Entry entry,
-    ModelPool pool, {
+    ModelDriver driver, {
     required void Function(String line) log,
   }) {
     if (entry.kind != Kind.airlockDecisionOnAction) return null;
-    final ReadForDriverPool decided;
+    final ReadForDriver decided;
     try {
-      decided = AirlockDecisionOnAction.readForDriverPool(entry.body, pool);
+      decided = AirlockDecisionOnAction.readForDriver(entry.body, driver);
     } on FormatException catch (e) {
       log('decision ${entry.id.hex}: unreadable: ${e.message}');
       return null;
     }
     return switch ((decided, entry.trajectory)) {
-      (NotForThisPool(), _) => null,
+      (NotForThisDriver(), _) => null,
       (
-        ForThisPool(
+        ForThisDriver(
           entry: AirlockDecisionOnAction(:final proposed),
           allow: AllowedModelCall(:final call, :final granted),
         ),
@@ -76,9 +76,9 @@ final class ModelCallToTake {
           request: call.request,
           granted: granted,
         ),
-      (ForThisPool(), _) => () {
+      (ForThisDriver(), _) => () {
         log(
-          'decision ${entry.id.hex}: an allow to ${pool.name} that is not a '
+          'decision ${entry.id.hex}: an allow to ${driver.name} that is not a '
           'model call on a trajectory\'s chain',
         );
         return null;
@@ -91,20 +91,20 @@ final class ModelCallToTake {
 typedef GetsEntry = Future<Got> Function(ObjectId entry);
 
 /// The decision, take, serving and outcome entries of one ChatGPT driver
-/// process: [run] of a member of [pool], running as [user].
+/// process: [run] of a unit of [driver], running as [user].
 final class ModelCallTakeEntries
     implements ReadsAndWritesTakeEntries<ModelCallToTake, ModelReply> {
-  /// [log] gets why a decision, or an allow to [pool], couldn't be read.
-  ModelCallTakeEntries(this.pool, UnitRun run, this.user, this._log)
-    : _serving = PoolServing.of(
-        pool.name,
+  /// [log] gets why a decision, or an allow to [driver], couldn't be read.
+  ModelCallTakeEntries(this.driver, UnitRun run, this.user, this._log)
+    : _serving = OtherDriverProcessServing.of(
+        driver.name,
         run,
-      )!; // a model pool is no program pool
+      )!; // a model driver is no program driver
 
-  /// The model pool this process serves.
-  final ModelPool pool;
+  /// The model driver this process serves.
+  final ModelDriver driver;
 
-  final PoolServing _serving;
+  final OtherDriverProcessServing _serving;
 
   /// The user this process runs as, which every take names.
   final UserId user;
@@ -113,7 +113,7 @@ final class ModelCallTakeEntries
 
   @override
   EntryToWrite get serving =>
-      (kind: Kind.driverPoolServing, body: _serving.toEntryBody());
+      (kind: Kind.driverProcessServing, body: _serving.toEntryBody());
 
   @override
   Set<Kind> get kinds => {
@@ -124,7 +124,7 @@ final class ModelCallTakeEntries
 
   @override
   ModelCallToTake? allowed(Entry entry) =>
-      ModelCallToTake.read(entry, pool, log: _log);
+      ModelCallToTake.read(entry, driver, log: _log);
 
   /// A model call changes nothing in the world, so a later life finishes an
   /// earlier life's unfinished call by asking again, rather than recording
@@ -138,11 +138,11 @@ final class ModelCallTakeEntries
       (kind: Kind.take, body: TakeBody(user, nonce).encode());
 
   @override
-  ({bool byThisMember, TakeNonce nonce})? readTake(Entry entry) {
+  ({bool byThisUnit, TakeNonce nonce})? readTake(Entry entry) {
     if (entry.kind != Kind.take) return null;
     final take = TakeBody.parse(entry.body);
     if (take == null) return null;
-    return (byThisMember: take.user == user, nonce: take.nonce);
+    return (byThisUnit: take.user == user, nonce: take.nonce);
   }
 
   @override
@@ -296,7 +296,7 @@ Future<Outcome<Uint8List>> _bodyOnChain(
 
 /// [get], asked again after a wait when its answer may be brief: the read
 /// socket unreached ([ReadUnreachable]) or the service failing to read the
-/// bytes ([GotFailed]). Whatever the outcome of a call, the taker records it
+/// bytes ([GotFailed]). Whatever the outcome of a call, the take loop records it
 /// for good, so a hiccup must not become "nothing ran". After [attempts]
 /// the last answer stands. Refusals, missing entries and wrong ones are
 /// answered at once: asking again would not change them.
@@ -317,17 +317,17 @@ GetsEntry retryingBriefFailures(
   }
 };
 
-/// The taker that carries out every model call the airlock allows
-/// [entries]' pool, asking through [plans] and reading each call's texts
+/// The take loop that carries out every model call the airlock allows
+/// [entries]' driver, asking through [plans] and reading each call's texts
 /// through [get], retrying its brief failures ([retryingBriefFailures]).
-AllowedActionTaker<ModelCallToTake, ModelReply> takerOfAllowedModelCalls({
+DriverUnitTakeLoop<ModelCallToTake, ModelReply> takeLoopOfAllowedModelCalls({
   required ModelCallTakeEntries entries,
   required SubscribesToEntries subscribe,
   required WritesEntry write,
   required GetsEntry get,
   required ChatGptPlans plans,
-  void Function(TakerProblem problem) onProblem = writeProblemToStderr,
-}) => AllowedActionTaker(
+  void Function(TakeLoopProblem problem) onProblem = writeProblemToStderr,
+}) => DriverUnitTakeLoop(
   entries: entries,
   subscribe: subscribe,
   write: write,

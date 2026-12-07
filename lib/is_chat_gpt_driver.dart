@@ -15,7 +15,7 @@ export 'src/logbook_model_calls.dart'
         maxTexts,
         readModelRequestTexts,
         retryingBriefFailures,
-        takerOfAllowedModelCalls;
+        takeLoopOfAllowedModelCalls;
 export 'src/openai_accounts.dart'
     show TokenRefused, TokenReply, Tokens, openAiResource, requestTokens;
 export 'src/socket_answer.dart'

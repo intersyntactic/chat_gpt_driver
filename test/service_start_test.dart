@@ -56,57 +56,57 @@ void main() {
     expect('${result.stderr}', contains(why));
   });
 
-  group('with DRIVER_POOL set, it will not start', () {
+  group('with DRIVER_NAME set, it will not start', () {
     for (final name in [
       'CHAT_GPT_DRIVER_SOCKET',
       'CHAT_GPT_DRIVER_CALLER',
       'CHAT_GPT_DRIVER_REASONING_EFFORT',
     ]) {
       refuses('when $name is set too', {
-        'DRIVER_POOL': 'chat-gpt-driver',
+        'DRIVER_NAME': 'chat-gpt-driver',
         'INVOCATION_ID': run,
         ...sockets,
         name: 'x',
-      }, '$name is set with DRIVER_POOL');
+      }, '$name is set with DRIVER_NAME');
     }
 
     refuses(
       'as a rehearsal with no sign-ins, which would end live allows',
       {
-        'DRIVER_POOL': 'chat-gpt-driver',
+        'DRIVER_NAME': 'chat-gpt-driver',
         'INVOCATION_ID': run,
         ...sockets,
         'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS': '1',
       },
-      'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS is set with DRIVER_POOL',
+      'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS is set with DRIVER_NAME',
       state: () => empty,
     );
 
     refuses('without INVOCATION_ID', {
-      'DRIVER_POOL': 'chat-gpt-driver',
+      'DRIVER_NAME': 'chat-gpt-driver',
       ...sockets,
     }, 'INVOCATION_ID is not a run id');
 
     refuses('with an INVOCATION_ID that is not a run', {
-      'DRIVER_POOL': 'chat-gpt-driver',
+      'DRIVER_NAME': 'chat-gpt-driver',
       'INVOCATION_ID': 'not-a-run',
       ...sockets,
     }, 'INVOCATION_ID is not a run id');
 
-    refuses('naming no pool', {
-      'DRIVER_POOL': 'two words',
+    refuses('naming no driver', {
+      'DRIVER_NAME': 'two words',
       'INVOCATION_ID': run,
       ...sockets,
-    }, 'is not a pool');
+    }, 'is not a driver');
 
-    refuses('naming a pool no model call is addressed to', {
-      'DRIVER_POOL': 'web-driver',
+    refuses('naming a driver no model call is addressed to', {
+      'DRIVER_NAME': 'web-driver',
       'INVOCATION_ID': run,
       ...sockets,
-    }, 'DRIVER_POOL web-driver is a file, program or web pool');
+    }, 'DRIVER_NAME web-driver is a file, program or web driver');
 
     refuses('without the logbook\'s read socket', {
-      'DRIVER_POOL': 'chat-gpt-driver',
+      'DRIVER_NAME': 'chat-gpt-driver',
       'INVOCATION_ID': run,
       'LOGBOOK_WRITE_SOCKET': '/nonexistent/w.sock',
     }, 'LOGBOOK_READ_SOCKET is not set');
@@ -114,7 +114,7 @@ void main() {
 
   refuses(
     'it will not start on a state directory that does not exist',
-    {'DRIVER_POOL': 'chat-gpt-driver', 'INVOCATION_ID': run, ...sockets},
+    {'DRIVER_NAME': 'chat-gpt-driver', 'INVOCATION_ID': run, ...sockets},
     'is not a directory',
     state: () => Directory('/nonexistent/state'),
   );

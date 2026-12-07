@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
-import 'package:is_driver_release_check/is_driver_release_check.dart'
+import 'package:is_driver_version_check/is_driver_version_check.dart'
     show TakeBody, TakeNonce;
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
@@ -43,7 +43,7 @@ Entry entryOf(
   );
 }
 
-final pool = chatGptDriver;
+final driver = chatGptDriver;
 final cam = ModelSignInName.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
 final trajectory = trajectoryOf('trajectory');
@@ -69,14 +69,14 @@ Entry decisionEntry(Uint8List body, {TrajectoryId? on, bool onAChain = true}) =>
 
 /// The call of [request] allowed as [granted] to [to].
 ({Uint8List body, EntryId proposed}) allowToCall({
-  ModelPool? to,
+  ModelDriver? to,
   EntryId? request,
   CallSettingsGranted? granted,
 }) => decidedModelCall(
   request ?? requestId,
   trajectory: trajectory,
   granted: granted ?? startingModel,
-  modelPool: to,
+  modelDriver: to,
 );
 
 void main() {
@@ -85,11 +85,11 @@ void main() {
 
   setUp(() {
     logged = [];
-    entries = ModelCallTakeEntries(pool, run, me, logged.add);
+    entries = ModelCallTakeEntries(driver, run, me, logged.add);
   });
 
   group('an allow is read as a model call', () {
-    test('when it is a model call to this pool, on a trajectory', () {
+    test('when it is a model call to this driver, on a trajectory', () {
       final allow = allowToCall();
       final call = entries.allowed(decisionEntry(allow.body))!;
       expect(call.trajectory, trajectory);
@@ -109,7 +109,7 @@ void main() {
       expect(call.trajectory, elsewhere);
     });
 
-    test('never when it is another model pool\'s, a file pool\'s, a deny, '
+    test('never when it is another model driver\'s, a file driver\'s, a deny, '
         'or another kind, and nothing is logged for those', () {
       expect(
         entries.allowed(decisionEntry(allowToCall(to: claudeCodeDriver).body)),
@@ -143,7 +143,7 @@ void main() {
       expect(logged, isEmpty);
     });
 
-    test('an unreadable decision, or an allow to this pool off any chain, '
+    test('an unreadable decision, or an allow to this driver off any chain, '
         'is logged', () {
       expect(
         entries.allowed(decisionEntry(utf8.encode('not a decision'))),
@@ -167,22 +167,19 @@ void main() {
       expect(take.kind, Kind.take);
       expect(TakeBody.parse(take.body), TakeBody(me, nonce));
       final read = entries.readTake(entryOf(take.kind, take.body))!;
-      expect(read.byThisMember, isTrue);
+      expect(read.byThisUnit, isTrue);
       expect(read.nonce, nonce);
       final theirs = TakeBody(someoneElse, nonce).encode();
-      expect(
-        entries.readTake(entryOf(Kind.take, theirs))!.byThisMember,
-        isFalse,
-      );
+      expect(entries.readTake(entryOf(Kind.take, theirs))!.byThisUnit, isFalse);
       expect(entries.readTake(entryOf(Kind.take, utf8.encode('junk'))), isNull);
     },
   );
 
-  test('serving names this pool and run, as is_airlock_api reads it', () {
+  test('serving names this driver and run, as is_airlock_api reads it', () {
     final serving = entries.serving;
-    expect(serving.kind, Kind.driverPoolServing);
-    final read = DriverPoolServing.fromEntryBody(serving.body);
-    expect(read.pool, pool.name);
+    expect(serving.kind, Kind.driverProcessServing);
+    final read = DriverProcessServing.fromEntryBody(serving.body);
+    expect(read.driver, driver.name);
     expect(read.run, run);
   });
 
@@ -485,7 +482,7 @@ void main() {
         ).toJson(),
         'request',
       );
-      final call = ModelCallTakeEntries(pool, run, me, (_) {}).allowed(
+      final call = ModelCallTakeEntries(driver, run, me, (_) {}).allowed(
         decisionEntry(
           allowToCall(request: requestEntry, granted: granted).body,
         ),

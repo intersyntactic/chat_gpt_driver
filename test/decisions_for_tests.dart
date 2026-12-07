@@ -5,12 +5,10 @@ import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:test/test.dart';
 
-/// The pool these tests' driver serves, and another model driver's.
-final chatGptDriver = ModelPool.named(
-  DriverPoolName.parse('chat-gpt-driver')!,
-)!;
-final claudeCodeDriver = ModelPool.named(
-  DriverPoolName.parse('claude-code-driver')!,
+/// The driver these tests serve, and another model driver.
+final chatGptDriver = ModelDriver.named(DriverName.parse('chat-gpt-driver')!)!;
+final claudeCodeDriver = ModelDriver.named(
+  DriverName.parse('claude-code-driver')!,
 )!;
 
 final _suit = Suit.parse('suit-1')!;
@@ -18,14 +16,14 @@ final _suit = Suit.parse('suit-1')!;
 /// The airlock's decision on a proposal to run [program] on [input] on
 /// [trajectory], made as the airlock makes it: the proposal read from the
 /// bytes the logbook stores, after [previous], then decided. A model call goes out as
-/// [granted] to [modelPool], or is refused with [refused] when given;
+/// [granted] to [modelDriver], or is refused with [refused] when given;
 /// anything else is allowed. `proposed` is the proposal's entry id.
 ({Uint8List body, EntryId proposed}) decided<I, O>(
   Program<I, O> program,
   I input, {
   required TrajectoryId trajectory,
   CallSettingsGranted? granted,
-  ModelPool? modelPool,
+  ModelDriver? modelDriver,
   DenialReason? refused,
   DateTime? validUntil,
   ObjectId? previous,
@@ -45,7 +43,7 @@ final _suit = Suit.parse('suit-1')!;
   final decision = proposal.decided(
     validUntil: validUntil ?? DateTime.utc(2099),
     blocked: {},
-    modelPoolOf: (_) => modelPool ?? chatGptDriver,
+    modelDriverOf: (_) => modelDriver ?? chatGptDriver,
     onRead: (_) => const GrantRead(by: null),
     onWrite: (_) => const Refuse(RefusedByRules('not in these tests')),
     onStart: (_) => const Refuse(RefusedByRules('not in these tests')),
@@ -67,7 +65,7 @@ final _suit = Suit.parse('suit-1')!;
   EntryId request, {
   required TrajectoryId trajectory,
   CallSettingsGranted? granted,
-  ModelPool? modelPool,
+  ModelDriver? modelDriver,
   DenialReason? refused,
   ObjectId? previous,
 }) => decided(
@@ -75,7 +73,7 @@ final _suit = Suit.parse('suit-1')!;
   ModelRequestEntryId(request: request),
   trajectory: trajectory,
   granted: granted,
-  modelPool: modelPool,
+  modelDriver: modelDriver,
   refused: refused,
   previous: previous,
 );

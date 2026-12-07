@@ -24,7 +24,7 @@ void main() {
   final myUid = UserId.parse(
     int.parse(Process.runSync('id', ['-u']).stdout.toString().trim()),
   )!;
-  final pool = chatGptDriver;
+  final driver = chatGptDriver;
   final cam = ModelSignInName.parse('cam-chatgpt')!;
   final gpt = ModelName.parse('gpt-6.1-sol')!;
   final trajectory = 'a1' * 32;
@@ -47,7 +47,7 @@ void main() {
         utf8.encode(
           '$me users-assigned-to-trajectory model-request model-request-piece '
           'action-proposed-by-agent-loop airlock-decision-on-action take '
-          'outcome-of-proposed-action driver-pool-serving\n'
+          'outcome-of-proposed-action driver-process-serving\n'
           'reads: $me *\n',
         ),
       ),
@@ -161,7 +161,7 @@ void main() {
         ModelAndSignIn(signIn: cam, model: gpt),
         rules: EntryId.parse('c1' * 32)!,
       ),
-      modelPool: pool,
+      modelDriver: driver,
       previous: requestEntry,
     );
     expect(allow.proposed, EntryId.parse(proposal.hex));
@@ -169,8 +169,8 @@ void main() {
 
     final signInDir = Directory('${dir.path}/signins')..createSync();
     final logged = <String>[];
-    final taker = takerOfAllowedModelCalls(
-      entries: ModelCallTakeEntries(pool, run, myUid, logged.add),
+    final takeLoop = takeLoopOfAllowedModelCalls(
+      entries: ModelCallTakeEntries(driver, run, myUid, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
       get: reader.get,
@@ -183,12 +183,12 @@ void main() {
       }, endpoint: Uri.parse('http://127.0.0.1:${chatGpt.port}/v1/responses')),
       onProblem: (p) => fail('$p'),
     );
-    final running = taker.run();
+    final running = takeLoop.run();
 
     // The outcome, as the loop would find it.
     final outcome = await firstOf(Kind.outcomeOfProposedAction)
         .timeout(const Duration(seconds: 10));
-    await taker.close();
+    await takeLoop.close();
     await running;
 
     final read = readOutcomeOfProposedAction(utf8.decode(outcome.body))!;
@@ -202,18 +202,18 @@ void main() {
     expect(take.entry.kind, Kind.take);
     expect(
       ModelCallTakeEntries(
-        pool,
+        driver,
         run,
         myUid,
         (_) {},
-      ).readTake(take.entry)!.byThisMember,
+      ).readTake(take.entry)!.byThisUnit,
       isTrue,
     );
 
-    // The pool's serving entry came first, naming this run.
-    final serving = await firstOf(Kind.driverPoolServing)
+    // The driver's serving entry came first, naming this run.
+    final serving = await firstOf(Kind.driverProcessServing)
         .timeout(const Duration(seconds: 5));
-    expect(DriverPoolServing.fromEntryBody(serving.body).run, run);
+    expect(DriverProcessServing.fromEntryBody(serving.body).run, run);
     expect(logged, isEmpty);
   });
 }
