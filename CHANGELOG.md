@@ -7,6 +7,8 @@
 - The sign-in, model and effort come from the decision's `grantedCall`. Effort is `is_model_vocabulary`'s `Effort`, sent as spelt, so a granted `xhigh` reaches OpenAI; `CHAT_GPT_DRIVER_REASONING_EFFORT` now also takes `xhigh`, `max` and `ultra`.
 - A whole reply is no longer lost when the plan's context-window lookup is slow: the lookup is awaited after the reply arrives, outside the call's time limit, on the socket and the logbook alike.
 - **Breaking:** `ReasoningEffort` is gone; `ChatGptDriver.start` takes an `Effort`. Asking the model is `ChatGptPlans.ask`, which the socket and the logbook both use.
+- On `is_airlock_api` ^0.33.0. A decision is read with `readForDriverPool`: one switch takes an allow of a model call to this pool, and skips a deny or another pool's allow. Every decision is read whole, so one that can't be read is logged whichever pool it is for.
+- `DRIVER_POOL` must name a model pool; a file, program or web pool is refused at start.
 
 ## 0.5.0
 

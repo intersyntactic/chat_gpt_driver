@@ -13,6 +13,7 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
     show UserId;
 import 'package:test/test.dart';
 
+import 'decisions_for_tests.dart';
 import 'token_reply_for_tests.dart';
 
 /// The driver against a real logbook service: the loop's trajectory, its
@@ -23,7 +24,7 @@ void main() {
   final myUid = UserId.parse(
     int.parse(Process.runSync('id', ['-u']).stdout.toString().trim()),
   )!;
-  final pool = DriverPoolName.parse('chat-gpt-driver')!;
+  final pool = chatGptDriver;
   final cam = ModelSignInName.parse('cam-chatgpt')!;
   final gpt = ModelName.parse('gpt-6.1-sol')!;
   final trajectory = 'a1' * 32;
@@ -44,8 +45,8 @@ void main() {
       Logbook.open(Directory('${dir.path}/j')..createSync())!,
       SenderTable.parse(
         utf8.encode(
-          '$me users-assigned-to-trajectory proposed model-request '
-          'model-request-piece airlock-decision-on-action take '
+          '$me users-assigned-to-trajectory model-request model-request-piece '
+          'action-proposed-by-agent-loop airlock-decision-on-action take '
           'outcome-of-proposed-action driver-pool-serving\n'
           'reads: $me *\n',
         ),
@@ -115,11 +116,6 @@ void main() {
         '"loopUser":"${myUid.number}","suit":"5004"}',
       ),
     );
-    final proposal = tip = await write(
-      'proposed',
-      utf8.encode('ask the model'),
-      after: tip,
-    );
     Future<TextFromPieces> text(String t) async {
       tip = await write(
         ModelRequestPiece.kind,
@@ -149,34 +145,32 @@ void main() {
       after: tip,
     );
 
-    // The airlock's allow, attached to the proposal.
-    await write(
-      AirlockDecisionOnAction.kind,
-      AirlockDecisionOnAction<String>(
-        TrajectoryId.parse(trajectory)!,
-        'place',
-        CallsTheModel(
-          ModelRequestEntryId(request: EntryId.parse(requestEntry.hex)!),
-        ),
-        Allow.toCallTheModel(
-          CallGoesAsStartingModel(
-            ModelAndSignIn(signIn: cam, model: gpt),
-            rules: EntryId.parse('c1' * 32)!,
-          ),
-          addressedTo: AllowHead(pool, DateTime.utc(2099)),
-        ),
-        proposed: EntryId.parse(proposal.hex)!,
-      ).toEntryBody((place) => place),
+    // The loop's proposal to send it, then the airlock's allow of it.
+    final callOf = ModelRequestEntryId(
+      request: EntryId.parse(requestEntry.hex)!,
     );
+    final proposal = await write(
+      ActionProposedByAgentLoop.kind,
+      utf8.encode(proposalBody(Program.askTheModel, callOf)),
+      after: requestEntry,
+    );
+    final allow = decidedModelCall(
+      callOf.request,
+      trajectory: TrajectoryId.parse(trajectory)!,
+      granted: CallGoesAsStartingModel(
+        ModelAndSignIn(signIn: cam, model: gpt),
+        rules: EntryId.parse('c1' * 32)!,
+      ),
+      modelPool: pool,
+      previous: requestEntry,
+    );
+    expect(allow.proposed, EntryId.parse(proposal.hex));
+    await write(AirlockDecisionOnAction.kind, allow.body);
 
     final signInDir = Directory('${dir.path}/signins')..createSync();
     final logged = <String>[];
     final taker = takerOfAllowedModelCalls(
-      entries: ModelCallTakeEntries(
-        PoolServing.of(pool, run)!,
-        myUid,
-        logged.add,
-      ),
+      entries: ModelCallTakeEntries(pool, run, myUid, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
       get: reader.get,
@@ -208,7 +202,8 @@ void main() {
     expect(take.entry.kind, Kind.take);
     expect(
       ModelCallTakeEntries(
-        PoolServing.of(pool, run)!,
+        pool,
+        run,
         myUid,
         (_) {},
       ).readTake(take.entry)!.byThisMember,

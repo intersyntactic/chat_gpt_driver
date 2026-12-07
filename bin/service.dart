@@ -44,7 +44,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
-    show DriverPoolName, PoolServing, UnitRun;
+    show DriverPoolName, ModelPool, UnitRun;
 import 'package:is_allowed_action_taker/is_allowed_action_taker.dart'
     show ServingRefused;
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
@@ -88,11 +88,14 @@ Future<void> main() async {
     case null:
       await _serveTheSocket(env, signIns);
     case final name:
-      await _takeFromTheLogbook(
-        env,
-        signIns,
-        DriverPoolName.parse(name) ?? _fail('DRIVER_POOL $name is not a pool'),
-      );
+      await _takeFromTheLogbook(env, signIns, switch (DriverPoolName.parse(
+        name,
+      )) {
+        null => _fail('DRIVER_POOL $name is not a pool'),
+        final pool =>
+          ModelPool.named(pool) ??
+              _fail('DRIVER_POOL $name is a file, program or web pool'),
+      });
   }
 }
 
@@ -144,7 +147,7 @@ Future<void> _serveTheSocket(
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
   Map<ModelSignInName, SignInFile> signIns,
-  DriverPoolName pool,
+  ModelPool pool,
 ) async {
   for (final name in [
     'CHAT_GPT_DRIVER_SOCKET',
@@ -163,9 +166,6 @@ Future<void> _takeFromTheLogbook(
   final run =
       UnitRun.fromEnvironment(env) ??
       _fail('INVOCATION_ID is not a run id (${env['INVOCATION_ID']})');
-  final serving =
-      PoolServing.of(pool, run) ??
-      _fail('DRIVER_POOL $pool is a suit\'s program pool');
   final [readSocket, writeSocket] = [
     for (final name in ['LOGBOOK_READ_SOCKET', 'LOGBOOK_WRITE_SOCKET'])
       env[name] ?? _fail('$name is not set'),
@@ -175,14 +175,14 @@ Future<void> _takeFromTheLogbook(
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
   final reader = LogbookReader(readSocket);
   final taker = takerOfAllowedModelCalls(
-    entries: ModelCallTakeEntries(serving, user, stdout.writeln),
+    entries: ModelCallTakeEntries(pool, run, user, stdout.writeln),
     subscribe: reader.subscribe,
     write: LogbookWriter(writeSocket).write,
     get: reader.get,
     plans: ChatGptPlans(signIns, log: stdout.writeln),
   );
   stdout.writeln(
-    'taking model calls allowed to $pool from the logbook as uid $number, '
+    'taking model calls allowed to ${pool.name} from the logbook as uid $number, '
     'run ${run.id}, model sign-ins: ${signIns.keys.join(' ')}',
   );
   // close() waits for the calls already being made and their outcomes, so a

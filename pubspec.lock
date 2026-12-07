@@ -157,10 +157,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_airlock_api
-      sha256: "8fa59931efe54502ef4775c2ea6f48db43989ebb04be417e5caeb9aa6b872002"
+      sha256: "3b9246503a3eb9322e76231af4ab9a980a52fb4f6a95c260721ed334bd357721"
       url: "https://pub.dev"
     source: hosted
-    version: "0.31.0"
+    version: "0.33.0"
   is_allowed_action_taker:
     dependency: "direct main"
     description:
@@ -181,10 +181,10 @@ packages:
     dependency: transitive
     description:
       name: is_conversation_vocabulary
-      sha256: ae4d4e05385d0a477a9fe4a23572ca6bec7674ef752783333dbd3f19f3fcda55
+      sha256: f8b261df37c753dddec7842eabeaca4b6c6eab5d78f311993507d05945771caa
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.1"
+    version: "0.6.0"
   is_driver_release_check:
     dependency: "direct main"
     description:
@@ -242,7 +242,7 @@ packages:
     source: hosted
     version: "0.2.0"
   is_pool_user_vocabulary:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: is_pool_user_vocabulary
       sha256: "33b3e4ccb5c489ffa2e9d3f27cebe459cb099ccede51fbada4be543128d6f9dc"

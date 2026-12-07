@@ -6,8 +6,7 @@ import 'package:is_allowed_action_taker/is_allowed_action_taker.dart';
 import 'package:is_driver_release_check/is_driver_release_check.dart'
     show TakeBody, TakeNonce;
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart'
-    show DecisionBody, DenyHead, Kind;
+import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
@@ -19,8 +18,8 @@ import 'chat_gpt_plans.dart';
 /// entry holds it. It's small on purpose: the taker keeps every allow it
 /// sees for the life of the process, so the texts are read only when the
 /// call is acted on.
-final class AllowedModelCall {
-  const AllowedModelCall._({
+final class ModelCallToTake {
+  const ModelCallToTake._({
     required this.trajectory,
     required this.proposed,
     required this.request,
@@ -42,63 +41,45 @@ final class AllowedModelCall {
 
   /// [entry] read as a model call allowed to [pool]. Null when it is not a
   /// decision, is a deny, or is an allow to another pool, all of which are
-  /// ordinary; also null, with why given to [log], when it is an allow to
-  /// [pool] that can't be read as a model call, since the driver can do
-  /// nothing with it and the airlock ends it at its valid-until.
+  /// ordinary; also null, with why given to [log], when it is a decision
+  /// that can't be read, or an allow to [pool] that is not a model call on
+  /// a trajectory's chain, since the driver can do nothing with either and
+  /// the airlock ends an allow at its valid-until.
   ///
   /// The one place a decision is read, so a change to the decision's shape
   /// changes only this.
-  static AllowedModelCall? read(
+  static ModelCallToTake? read(
     Entry entry,
-    DriverPoolName pool, {
+    ModelPool pool, {
     required void Function(String line) log,
   }) {
     if (entry.kind != Kind.airlockDecisionOnAction) return null;
-    // The head is read first, so denies and other pools' allows, most of
-    // the backlog, skip the JSON.
-    switch (DecisionBody.parse(entry.body)?.head) {
-      case null || DenyHead():
-        return null;
-      case AllowHead(pool: final to) when to != pool:
-        return null;
-      case AllowHead():
-        break;
-    }
-    final AirlockDecisionOnAction<({Object? json})> decided;
+    final ReadForDriverPool decided;
     try {
-      decided = AirlockDecisionOnAction.fromEntryBody(
-        entry.body,
-        (json) => (json: json),
-      );
+      decided = AirlockDecisionOnAction.readForDriverPool(entry.body, pool);
     } on FormatException catch (e) {
-      log(
-        'decision ${entry.id.hex}: not a decision the driver reads: '
-        '${e.message}',
-      );
+      log('decision ${entry.id.hex}: unreadable: ${e.message}');
       return null;
     }
-    final trajectory = entry.trajectory;
-    return switch ((decided.decision, decided.reach, trajectory)) {
-      (Deny(), _, _) => null,
-      // The pool is checked again here, where a call is made, so nothing
-      // but this arm decides what this pool acts on.
-      (Allow(addressedTo: AllowHead(pool: final to)), _, _) when to != pool =>
-        null,
+    return switch ((decided, entry.trajectory)) {
+      (NotForThisPool(), _) => null,
       (
-        Allow(grantedCall: final granted?),
-        CallsTheModel(:final call),
+        ForThisPool(
+          entry: AirlockDecisionOnAction(:final proposed),
+          allow: AllowedModelCall(:final call, :final granted),
+        ),
         final trajectory?,
       ) =>
-        AllowedModelCall._(
+        ModelCallToTake._(
           trajectory: trajectory,
-          proposed: decided.proposed,
+          proposed: proposed,
           request: call.request,
           granted: granted,
         ),
-      (Allow(), _, _) => () {
+      (ForThisPool(), _) => () {
         log(
-          'decision ${entry.id.hex}: an allow to $pool that is not a '
-          'model call with call settings on a trajectory\'s chain',
+          'decision ${entry.id.hex}: an allow to ${pool.name} that is not a '
+          'model call on a trajectory\'s chain',
         );
         return null;
       }(),
@@ -110,11 +91,18 @@ final class AllowedModelCall {
 typedef GetsEntry = Future<Got> Function(ObjectId entry);
 
 /// The decision, take, serving and outcome entries of one ChatGPT driver
-/// process: a member of [serving]'s pool, running as [user].
+/// process: [run] of a member of [pool], running as [user].
 final class ModelCallTakeEntries
-    implements ReadsAndWritesTakeEntries<AllowedModelCall, ModelReply> {
-  /// [log] gets why an allow to this pool couldn't be read.
-  ModelCallTakeEntries(this._serving, this.user, this._log);
+    implements ReadsAndWritesTakeEntries<ModelCallToTake, ModelReply> {
+  /// [log] gets why a decision, or an allow to [pool], couldn't be read.
+  ModelCallTakeEntries(this.pool, UnitRun run, this.user, this._log)
+    : _serving = PoolServing.of(
+        pool.name,
+        run,
+      )!; // a model pool is no program pool
+
+  /// The model pool this process serves.
+  final ModelPool pool;
 
   final PoolServing _serving;
 
@@ -135,15 +123,15 @@ final class ModelCallTakeEntries
   };
 
   @override
-  AllowedModelCall? allowed(Entry entry) =>
-      AllowedModelCall.read(entry, _serving.pool, log: _log);
+  ModelCallToTake? allowed(Entry entry) =>
+      ModelCallToTake.read(entry, pool, log: _log);
 
   /// A model call changes nothing in the world, so a later life finishes an
   /// earlier life's unfinished call by asking again, rather than recording
   /// that it may have run. Model calls are never sealed, for the same
   /// reason. The cost is the plan's allowance for a second ask.
   @override
-  bool onlyReads(AllowedModelCall action) => true;
+  bool onlyReads(ModelCallToTake action) => true;
 
   @override
   EntryToWrite take(TakeNonce nonce) =>
@@ -158,18 +146,17 @@ final class ModelCallTakeEntries
   }
 
   @override
-  EntryToWrite outcome(AllowedModelCall action, Outcome<ModelReply> outcome) =>
-      (
-        kind: Kind.outcomeOfProposedAction,
-        body: utf8.encode(
-          jsonEncode(
-            outcomeOfProposedActionToJson(
-              action.proposed,
-              outcome.toJson((reply) => reply.toJson()),
-            ),
-          ),
+  EntryToWrite outcome(ModelCallToTake action, Outcome<ModelReply> outcome) => (
+    kind: Kind.outcomeOfProposedAction,
+    body: utf8.encode(
+      jsonEncode(
+        outcomeOfProposedActionToJson(
+          action.proposed,
+          outcome.toJson((reply) => reply.toJson()),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Carries out [call]: reads its system prompt and request from the
@@ -177,7 +164,7 @@ final class ModelCallTakeEntries
 /// [plans] as its grant says. Pieces of the reply as it streams are
 /// dropped: the outcome carries the whole reply.
 Future<Outcome<ModelReply>> askAsAllowed(
-  AllowedModelCall call, {
+  ModelCallToTake call, {
   required GetsEntry get,
   required ChatGptPlans plans,
 }) async {
@@ -211,7 +198,7 @@ const maxTexts = 16 << 20;
 /// The airlock checks the same before it allows; this is the driver's own
 /// check of what it is about to send.
 Future<Outcome<({String systemPrompt, String request})>> readModelRequestTexts(
-  AllowedModelCall call,
+  ModelCallToTake call,
   GetsEntry get,
 ) async {
   try {
@@ -333,7 +320,7 @@ GetsEntry retryingBriefFailures(
 /// The taker that carries out every model call the airlock allows
 /// [entries]' pool, asking through [plans] and reading each call's texts
 /// through [get], retrying its brief failures ([retryingBriefFailures]).
-AllowedActionTaker<AllowedModelCall, ModelReply> takerOfAllowedModelCalls({
+AllowedActionTaker<ModelCallToTake, ModelReply> takerOfAllowedModelCalls({
   required ModelCallTakeEntries entries,
   required SubscribesToEntries subscribe,
   required WritesEntry write,

@@ -99,6 +99,12 @@ void main() {
       ...sockets,
     }, 'is not a pool');
 
+    refuses('naming a pool no model call is addressed to', {
+      'DRIVER_POOL': 'web-driver',
+      'INVOCATION_ID': run,
+      ...sockets,
+    }, 'DRIVER_POOL web-driver is a file, program or web pool');
+
     refuses('without the logbook\'s read socket', {
       'DRIVER_POOL': 'chat-gpt-driver',
       'INVOCATION_ID': run,

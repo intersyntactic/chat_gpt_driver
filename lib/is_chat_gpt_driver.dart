@@ -8,9 +8,9 @@ export 'src/chat_gpt_plans.dart' show ChatGptPlans;
 export 'src/credential.dart' show ChatGptSignIn, Credential;
 export 'src/logbook_model_calls.dart'
     show
-        AllowedModelCall,
         GetsEntry,
         ModelCallTakeEntries,
+        ModelCallToTake,
         askAsAllowed,
         maxTexts,
         readModelRequestTexts,

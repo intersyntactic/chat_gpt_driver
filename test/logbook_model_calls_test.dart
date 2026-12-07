@@ -15,6 +15,7 @@ import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
     show UserId;
 import 'package:test/test.dart';
 
+import 'decisions_for_tests.dart';
 import 'token_reply_for_tests.dart';
 
 ObjectId objectOf(String seed) => ObjectId.of(utf8.encode(seed));
@@ -42,12 +43,10 @@ Entry entryOf(
   );
 }
 
-final pool = DriverPoolName.parse('chat-gpt-driver')!;
-final otherPool = DriverPoolName.parse('web-driver')!;
+final pool = chatGptDriver;
 final cam = ModelSignInName.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
 final trajectory = trajectoryOf('trajectory');
-final proposal = entryIdOf('proposal');
 final requestId = entryIdOf('request');
 final rules = entryIdOf('rules');
 final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
@@ -59,29 +58,26 @@ final startingModel = CallGoesAsStartingModel(
   rules: rules,
 );
 
-/// A decision entry on [trajectory]'s chain.
-Entry decisionEntry(
-  Decision decision, {
-  Reach? reach,
-  TrajectoryId? on,
-  bool onAChain = true,
-}) => entryOf(
-  Kind.airlockDecisionOnAction,
-  AirlockDecisionOnAction<String>(
-    trajectory,
-    'place',
-    reach ?? CallsTheModel(ModelRequestEntryId(request: requestId)),
-    decision,
-    proposed: proposal,
-  ).toEntryBody((place) => place),
-  trajectory: onAChain ? (on ?? trajectory) : null,
-);
-
-Allow allowToCall(DriverPoolName to, [CallSettingsGranted? granted]) =>
-    Allow.toCallTheModel(
-      granted ?? startingModel,
-      addressedTo: AllowHead(to, DateTime.utc(2027)),
+/// The decision [body] as an entry on [trajectory]'s chain, or [on]'s, or
+/// on none.
+Entry decisionEntry(Uint8List body, {TrajectoryId? on, bool onAChain = true}) =>
+    entryOf(
+      Kind.airlockDecisionOnAction,
+      body,
+      trajectory: onAChain ? (on ?? trajectory) : null,
     );
+
+/// The call of [request] allowed as [granted] to [to].
+({Uint8List body, EntryId proposed}) allowToCall({
+  ModelPool? to,
+  EntryId? request,
+  CallSettingsGranted? granted,
+}) => decidedModelCall(
+  request ?? requestId,
+  trajectory: trajectory,
+  granted: granted ?? startingModel,
+  modelPool: to,
+);
 
 void main() {
   late List<String> logged;
@@ -89,14 +85,15 @@ void main() {
 
   setUp(() {
     logged = [];
-    entries = ModelCallTakeEntries(PoolServing.of(pool, run)!, me, logged.add);
+    entries = ModelCallTakeEntries(pool, run, me, logged.add);
   });
 
   group('an allow is read as a model call', () {
     test('when it is a model call to this pool, on a trajectory', () {
-      final call = entries.allowed(decisionEntry(allowToCall(pool)))!;
+      final allow = allowToCall();
+      final call = entries.allowed(decisionEntry(allow.body))!;
       expect(call.trajectory, trajectory);
-      expect(call.proposed, proposal);
+      expect(call.proposed, allow.proposed);
       expect(call.request, requestId);
       expect(call.granted.settings.signIn, cam);
       expect(call.granted.settings.model, gpt);
@@ -107,41 +104,58 @@ void main() {
     test('its trajectory is the logbook\'s, not the body\'s', () {
       final elsewhere = trajectoryOf('elsewhere');
       final call = entries.allowed(
-        decisionEntry(allowToCall(pool), on: elsewhere),
+        decisionEntry(allowToCall().body, on: elsewhere),
       )!;
       expect(call.trajectory, elsewhere);
     });
 
-    test('never when it is another pool\'s, a deny, or another kind, and '
-        'nothing is logged for those', () {
-      expect(entries.allowed(decisionEntry(allowToCall(otherPool))), isNull);
+    test('never when it is another model pool\'s, a file pool\'s, a deny, '
+        'or another kind, and nothing is logged for those', () {
       expect(
-        entries.allowed(decisionEntry(const Deny(RefusedByRules('no')))),
+        entries.allowed(decisionEntry(allowToCall(to: claudeCodeDriver).body)),
+        isNull,
+      );
+      expect(
+        entries.allowed(
+          decisionEntry(
+            decided(
+              Program.read,
+              RelativePath.parse('notes.txt')!,
+              trajectory: trajectory,
+            ).body,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        entries.allowed(
+          decisionEntry(
+            decidedModelCall(
+              requestId,
+              trajectory: trajectory,
+              refused: const RefusedByRules('no'),
+            ).body,
+          ),
+        ),
         isNull,
       );
       expect(entries.allowed(entryOf(Kind.take, utf8.encode('x'))), isNull);
       expect(logged, isEmpty);
     });
 
-    test('an allow to this pool it can\'t act on is logged', () {
+    test('an unreadable decision, or an allow to this pool off any chain, '
+        'is logged', () {
       expect(
-        entries.allowed(
-          decisionEntry(
-            Allow.withNoWebRequests(
-              addressedTo: AllowHead(pool, DateTime.utc(2027)),
-              by: null,
-            ),
-            reach: Reads(RelativePath.parse('notes.txt')!),
-          ),
-        ),
+        entries.allowed(decisionEntry(utf8.encode('not a decision'))),
         isNull,
       );
       expect(
-        entries.allowed(decisionEntry(allowToCall(pool), onAChain: false)),
+        entries.allowed(decisionEntry(allowToCall().body, onAChain: false)),
         isNull,
       );
       expect(logged, hasLength(2));
-      expect(logged.first, contains('not a model call'));
+      expect(logged.first, contains('unreadable'));
+      expect(logged.last, contains('not a model call on a trajectory'));
     });
   });
 
@@ -168,12 +182,13 @@ void main() {
     final serving = entries.serving;
     expect(serving.kind, Kind.driverPoolServing);
     final read = DriverPoolServing.fromEntryBody(serving.body);
-    expect(read.pool, pool);
+    expect(read.pool, pool.name);
     expect(read.run, run);
   });
 
   test('the outcome is the body the airlock writes, naming the proposal', () {
-    final call = entries.allowed(decisionEntry(allowToCall(pool)))!;
+    final allow = allowToCall();
+    final call = entries.allowed(decisionEntry(allow.body))!;
     const outcome = Ran<ModelReply>(FinishedReply(text: 'Hi', usage: null));
     final written = entries.outcome(call, outcome);
     expect(written.kind, Kind.outcomeOfProposedAction);
@@ -181,23 +196,23 @@ void main() {
       utf8.decode(written.body),
       jsonEncode(
         outcomeOfProposedActionToJson(
-          proposal,
+          allow.proposed,
           outcome.toJson((r) => r.toJson()),
         ),
       ),
     );
     final read = readOutcomeOfProposedAction(utf8.decode(written.body))!;
-    expect(read.proposed, proposal);
+    expect(read.proposed, allow.proposed);
   });
 
   test('every model call is one a later life asks again', () {
-    final call = entries.allowed(decisionEntry(allowToCall(pool)))!;
+    final call = entries.allowed(decisionEntry(allowToCall().body))!;
     expect(entries.onlyReads(call), isTrue);
   });
 
   group('the texts', () {
     late Map<ObjectId, Got> logbook;
-    late AllowedModelCall call;
+    late ModelCallToTake call;
 
     Future<Got> get(ObjectId id) async => logbook[id] ?? const GotNone();
 
@@ -239,17 +254,7 @@ void main() {
       );
       logbook[e.id] = GotEntry(e);
       call = entries.allowed(
-        entryOf(
-          Kind.airlockDecisionOnAction,
-          AirlockDecisionOnAction<String>(
-            trajectory,
-            'place',
-            CallsTheModel(ModelRequestEntryId(request: e.entryId)),
-            allowToCall(pool),
-            proposed: proposal,
-          ).toEntryBody((place) => place),
-          trajectory: trajectory,
-        ),
+        decisionEntry(allowToCall(request: e.entryId).body),
       )!;
     }
 
@@ -308,6 +313,31 @@ void main() {
         ((await readModelRequestTexts(call, get)) as NothingRan).why,
         contains('no entry'),
       );
+    });
+
+    test('refuse a piece in no chain, unreadable, or that the service '
+        'failed to read', () async {
+      final cases = {
+        'in no chain': GotEntryWithoutHeader(
+          objectOf('headless'),
+          Uint8List(0),
+        ),
+        'is corrupt': const GotUnreadable(Unreadable.corrupt),
+        'disk on fire': const GotFailed('disk on fire'),
+      };
+      for (final MapEntry(key: why, value: got) in cases.entries) {
+        final id = entryIdOf(why);
+        logbook[ObjectId.parse(id.hex)!] = got;
+        requestFor(
+          textOf(['You are Cam.']),
+          TextFromPieces(pieces: [id], sha256: objectOf('x')),
+        );
+        expect(
+          ((await readModelRequestTexts(call, get)) as NothingRan).why,
+          allOf(contains(id.hex), contains(why)),
+          reason: why,
+        );
+      }
     });
 
     test('a refused read is nothing run, not a crash', () async {
@@ -426,7 +456,7 @@ void main() {
     });
 
     /// A logbook holding one request of [request], allowed as [granted].
-    (AllowedModelCall, Future<Got> Function(ObjectId)) allowedRequest(
+    (ModelCallToTake, Future<Got> Function(ObjectId)) allowedRequest(
       String request,
       CallSettingsGranted granted,
     ) {
@@ -455,20 +485,11 @@ void main() {
         ).toJson(),
         'request',
       );
-      final call = ModelCallTakeEntries(PoolServing.of(pool, run)!, me, (_) {})
-          .allowed(
-            entryOf(
-              Kind.airlockDecisionOnAction,
-              AirlockDecisionOnAction<String>(
-                trajectory,
-                'place',
-                CallsTheModel(ModelRequestEntryId(request: requestEntry)),
-                allowToCall(pool, granted),
-                proposed: proposal,
-              ).toEntryBody((place) => place),
-              trajectory: trajectory,
-            ),
-          )!;
+      final call = ModelCallTakeEntries(pool, run, me, (_) {}).allowed(
+        decisionEntry(
+          allowToCall(request: requestEntry, granted: granted).body,
+        ),
+      )!;
       return (call, (id) async => logbook[id] ?? const GotNone());
     }
 
