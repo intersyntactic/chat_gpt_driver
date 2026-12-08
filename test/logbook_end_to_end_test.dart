@@ -53,7 +53,7 @@ void main() {
           '$me users-assigned-to-trajectory model-request model-request-piece '
           'action-proposed-by-agent-loop airlock-decision-on-action take '
           'outcome-of-proposed-action driver-process-serving\n'
-          'driver: chat-gpt-driver $me=chat-gpt-driver.service\n'
+          'driver: chat-gpt-driver $me=intersyntactic-chat-gpt-driver.service\n'
           'driver-reads: chat-gpt-driver model-request model-request-piece\n'
           'reads: $me driver-process-serving\n',
         ),
