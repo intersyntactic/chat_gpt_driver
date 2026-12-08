@@ -2,7 +2,7 @@
 
 ## 0.7.0
 
-- **Breaking:** on `checked_json` ^0.6.0, `is_outcome_vocabulary` ^0.3.0, `is_model_vocabulary` ^0.7.0, `is_airlock_api` ^0.35.0, `is_logbook_client` ^0.12.0 and `is_driver_unit_take_loop` ^0.3.0, and now `is_shapes` ^0.8.0 directly, since `is_airlock_api` no longer re-exports its ids.
+- **Breaking:** on `checked_json` ^0.6.0, `is_outcome_vocabulary` ^0.3.0, `is_model_vocabulary` ^0.7.0, `is_airlock_api` ^0.36.0, `is_logbook_client` ^0.12.0 and `is_driver_unit_take_loop` ^0.3.0, and now `is_shapes` ^0.8.0 directly, since `is_airlock_api` no longer re-exports its ids.
 - On the socket, a `StoppedPartway` whose `done` is unknown is written with no `done` key, where it was written `"done":null`. The airlock's socket reader on `is_outcome_vocabulary` 0.2.0 reads a missing `done` as null, so either order of deploy reads it.
 - A `{tools, turns}` request with a tool result carrying images is refused as `NothingRan` before anything is sent. `is_model_vocabulary` 0.7.0 added images to `ToolRan`; this driver doesn't send them yet, and sending the text alone would let the model answer as if it had seen them.
 - Refusals no longer repeat what the sender wrote: an unexpected key, a key named twice and a bad sign-in are refused without the key or value. A number too large for a double, or a fraction whose nearest double is whole (`2.0000000000000001`), is now refused in a request rather than sent.

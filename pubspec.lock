@@ -157,10 +157,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_airlock_api
-      sha256: "6d54f865687c11fad872308878a447719b118932ef9176d3550f158e109453b5"
+      sha256: "66f80a147d74f48b478c5ac7980bf49b2f060eb56b1171a7e9c59bfcbc84336e"
       url: "https://pub.dev"
     source: hosted
-    version: "0.35.0"
+    version: "0.36.0"
   is_content_id:
     dependency: "direct main"
     description:
@@ -173,10 +173,10 @@ packages:
     dependency: transitive
     description:
       name: is_conversation_vocabulary
-      sha256: "492b48200c036144647675acc20cfc6be93afca432566667d50c7a534e98a29c"
+      sha256: "8fe8268899482aea6a8ed3b1540fde46f30b6f146079baa7380ea62f96df53fa"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.0"
+    version: "0.8.0"
   is_driver_unit_take_loop:
     dependency: "direct main"
     description:
@@ -293,18 +293,18 @@ packages:
     dependency: transitive
     description:
       name: is_web_address_vocabulary
-      sha256: b81925009b73d8b7baf3f38ca925bfca117a139b2fac1c369413898bfe04ba33
+      sha256: ad51baece8479550ba49b313c88298319186286677278137248d3225d63664ef
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.1"
+    version: "0.3.0"
   is_web_request_vocabulary:
     dependency: transitive
     description:
       name: is_web_request_vocabulary
-      sha256: efa9e17941d294e4eee85eae48be2b80a789270f62d81c1601d936a898188aa6
+      sha256: "256f986cab5648651e0244b4c78e6d8201e9e11ac176110c93375299566f0206"
       url: "https://pub.dev"
     source: hosted
-    version: "0.6.0"
+    version: "0.7.0"
   lints:
     dependency: "direct dev"
     description:
