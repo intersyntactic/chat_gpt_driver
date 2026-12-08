@@ -535,10 +535,10 @@ void main() {
     ('Hi', 'not JSON'),
     ('[]', 'empty input'),
     ('["Hi"]', 'not an object'),
-    ('{"model":"gpt-4","input":[]}', 'model'),
+    ('{"model":"gpt-4","input":[]}', 'no key but tools, namedTools, turns'),
     ('{"tools":[],"turns":[]}', 'no turns'),
     ('"Hi"', 'neither'),
-    ('[{"role":"user","role":"system","content":"Hi"}]', 'duplicate key'),
+    ('[{"role":"user","role":"system","content":"Hi"}]', 'a key named twice'),
     ('[{"role":"user","content":"Hi","n":9007199254740992}]', '2^53 - 1'),
   ]) {
     test('refuses $request without calling', () async {
@@ -918,6 +918,34 @@ void main() {
       },
     );
 
+    test('refuses a tool result with images without calling', () async {
+      final id = ToolCallId.parse('call_1')!;
+      final png = ToolImage.fromBytes(const [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+      ])!;
+      final (out, _) = await ask(
+        requestOf([
+          const UserSaid('Go'),
+          AgentCalledTools(
+            text: '',
+            calls: [
+              ToolCall(
+                id: id,
+                name: CalledToolName.fromSent('screenshot'),
+                input: ToolInput.parse('{}')!,
+              ),
+            ],
+          ),
+          ToolAnswered(
+            callId: id,
+            result: ToolRan.withImages('the screen', [png]),
+          ),
+        ]),
+      );
+      expect((out as NothingRan).why, contains('images'));
+      expect(seen, isEmpty);
+    });
+
     test('arguments that are not a JSON object stopped partway', () async {
       answer = (
         200,
@@ -998,7 +1026,7 @@ void main() {
       expect(
         await rawCall(socket, '{}'),
         '{"kind":"finished","outcome":{"kind":"nothingRan",'
-        '"why":"not a call: `signIn` is not a string"}}',
+        '"why":"not a call: `signIn` is not a model sign-in"}}',
       );
       expect(seen, isEmpty);
     });
@@ -1033,7 +1061,7 @@ void main() {
           '{"signIn":"chatgpt","signIn":"other","model":"m",'
           '"systemPrompt":"","request":"x"}',
         ),
-        contains('not a call: duplicate key \\"signIn\\"'),
+        contains('not a call: a key named twice in one object'),
       );
       expect(seen, isEmpty);
     });

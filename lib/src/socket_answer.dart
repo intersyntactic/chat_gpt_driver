@@ -25,11 +25,15 @@ sealed class SocketAnswerLine {
     if (object.keys.toSet().difference({'kind', kind.field}).isNotEmpty) {
       throw FormatException('keys: not exactly kind and ${kind.field}');
     }
-    final value = object.raw(kind.field);
     return switch (kind) {
-      _LineKind.reported => ReplyPieceLine(ReplyArriving.fromJson(value)),
+      _LineKind.reported => ReplyPieceLine(
+        ReplyArriving.fromJson(object.raw(kind.field)),
+      ),
       _LineKind.finished => OutcomeLine(
-        Outcome.fromJson(value, ModelReply.fromJson),
+        Outcome.fromJson(
+          object.value(kind.field),
+          (output) => ModelReply.fromJson(output.toJson()),
+        ),
       ),
     };
   }

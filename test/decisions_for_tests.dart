@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_content_id/is_content_id.dart';
+import 'package:is_logbook_format/is_logbook_format.dart' show DriverName;
+import 'package:is_shapes/is_shapes.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart' show chatGptDriver;
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:test/test.dart';
@@ -18,7 +21,7 @@ final _suit = Suit.parse('suit-1')!;
 /// bytes the logbook stores, after [previous], then decided. A model call goes out as
 /// [granted] to [modelDriver], or is refused with [refused] when given;
 /// anything else is allowed. `proposed` is the proposal's entry id.
-({Uint8List body, EntryId proposed}) decided<I, O>(
+({Uint8List body, EntryId proposed}) decided<I, O extends Object>(
   Program<I, O> program,
   I input, {
   required TrajectoryId trajectory,
@@ -79,5 +82,5 @@ final _suit = Suit.parse('suit-1')!;
 );
 
 /// [program] on [input] as the body of the proposal entry a loop writes.
-String proposalBody<I, O>(Program<I, O> program, I input) =>
+String proposalBody<I, O extends Object>(Program<I, O> program, I input) =>
     program.proposal(input, at: ProposedForTheModelCall.at(0));
