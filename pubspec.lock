@@ -181,10 +181,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_driver_unit_take_loop
-      sha256: "6ab3a33d010e39c9d83585fd22a06b33fe6e3e7024e14f620383535580170be7"
+      sha256: "8e406cfcbb79fc0a77f01a7797aae24d9ee9d4467d267fc2031e76aae93da070"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.2.1"
   is_driver_version_check:
     dependency: "direct main"
     description:
@@ -221,10 +221,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_logbook_format
-      sha256: "02607f5d9a48d95d6e65555f885437f7915b881ca323ddb086d47c1a296b7565"
+      sha256: "76a4bb28b868c49f51953760f20201733105c83f862ff93ce197897a90931dde"
       url: "https://pub.dev"
     source: hosted
-    version: "0.5.0"
+    version: "0.5.2"
   is_model_vocabulary:
     dependency: "direct main"
     description:
