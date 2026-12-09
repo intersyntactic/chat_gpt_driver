@@ -43,6 +43,9 @@ void main() {
     asked.clear();
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('cgl');
+    // The driver reads only by its driver: and driver-reads: grant. The
+    // reads: line is for this test's own check of the serving entry, a kind
+    // the driver never reads, since test and driver share one user.
     service = await LogbookService.start(
       Logbook.open(Directory('${dir.path}/j')..createSync())!,
       SenderTable.parse(
@@ -50,7 +53,9 @@ void main() {
           '$me users-assigned-to-trajectory model-request model-request-piece '
           'action-proposed-by-agent-loop airlock-decision-on-action take '
           'outcome-of-proposed-action driver-process-serving\n'
-          'reads: $me *\n',
+          'driver: chat-gpt-driver $me=intersyntactic-chat-gpt-driver.service\n'
+          'driver-reads: chat-gpt-driver model-request model-request-piece\n'
+          'reads: $me driver-process-serving\n',
         ),
       ),
       File('${dir.path}/w.sock'),
