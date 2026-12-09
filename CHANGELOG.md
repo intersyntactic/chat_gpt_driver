@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- `bin/stopped.dart`, the driver unit's stop hook: infra runs it as `ExecStopPost=`, as the driver's user, and it writes `driver-process-stopped` for `DRIVER_NAME` to `LOGBOOK_WRITE_SOCKET`. It is `is_driver_unit_take_loop`'s `driver_process_stopped.dart`.
+- On `is_airlock_api` ^0.39.0 and `is_driver_unit_take_loop` ^0.3.3. An outcome for a driver that threw now names only the exception's type, since its text may quote the action's input. The airlock's refusal of an entry it didn't decide, which shares the decision kind, is now skipped as not for this driver, where it would have been logged as an unreadable decision.
+
 ## 0.7.0
 
 - **Breaking:** on `checked_json` ^0.6.0, `is_outcome_vocabulary` ^0.3.0, `is_model_vocabulary` ^0.7.0, `is_airlock_api` ^0.36.0, `is_logbook_client` ^0.12.0 and `is_driver_unit_take_loop` ^0.3.0, and now `is_shapes` ^0.8.0 directly, since `is_airlock_api` no longer re-exports its ids.
