@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_content_id/is_content_id.dart';
+import 'package:is_shapes/is_shapes.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_logbook/is_logbook.dart';
 import 'package:is_logbook/service.dart';

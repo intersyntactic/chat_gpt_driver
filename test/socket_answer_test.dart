@@ -5,19 +5,20 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:test/test.dart';
 
-/// The bytes is_outcome_vocabulary 0.1's `encodeProgramMessage` writes,
-/// which the deployed airlock reads.
+/// The bytes the airlock's socket reader reads. A StoppedPartway with no
+/// `done` has no `done` key, which is_outcome_vocabulary 0.2's reader takes
+/// as null.
 void main() {
   String line(SocketAnswerLine l) => jsonEncode(l.toJson());
 
-  test('a piece of the reply is written as 0.1 wrote a report', () {
+  test('a piece of the reply is written as a report', () {
     expect(
       line(const ReplyPieceLine(ReplyArriving('Hi'))),
       '{"kind":"reported","progress":{"kind":"replyArriving","text":"Hi"}}',
     );
   });
 
-  test('each outcome is written as 0.1 wrote a finished message', () {
+  test('each outcome is written as a finished message', () {
     expect(
       line(const OutcomeLine(NothingRan('no model sign-in x'))),
       '{"kind":"finished","outcome":{"kind":"nothingRan",'
@@ -26,7 +27,7 @@ void main() {
     expect(
       line(const OutcomeLine(StoppedPartway(why: 'timed out', done: null))),
       '{"kind":"finished","outcome":{"kind":"stoppedPartway",'
-      '"why":"timed out","done":null}}',
+      '"why":"timed out"}}',
     );
     const reply = FinishedReply(text: 'Hi', usage: null);
     expect(

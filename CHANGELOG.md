@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- **Breaking:** on `checked_json` ^0.6.0, `is_outcome_vocabulary` ^0.3.0, `is_model_vocabulary` ^0.7.0, `is_airlock_api` ^0.36.0, `is_logbook_client` ^0.12.0 and `is_driver_unit_take_loop` ^0.3.0, and now `is_shapes` ^0.8.0 directly, since `is_airlock_api` no longer re-exports its ids.
+- On the socket, a `StoppedPartway` whose `done` is unknown is written with no `done` key, where it was written `"done":null`. The airlock's socket reader on `is_outcome_vocabulary` 0.2.0 reads a missing `done` as null, so either order of deploy reads it.
+- A `{tools, turns}` request with a tool result carrying images is refused as `NothingRan` before anything is sent. `is_model_vocabulary` 0.7.0 added images to `ToolRan`; this driver doesn't send them yet, and sending the text alone would let the model answer as if it had seen them.
+- Refusals no longer repeat what the sender wrote: an unexpected key, a key named twice and a bad sign-in are refused without the key or value. A number too large for a double, or a fraction whose nearest double is whole (`2.0000000000000001`), is now refused in a request rather than sent.
+- When the logbook refuses a take or an outcome because the driver process that took the chain is still alive, the take loop now retries instead of giving up.
+
 ## 0.6.0
 
 - The driver can take model calls from the logbook, as a unit of a driver, when `DRIVER_NAME` names the driver; unset, it serves the socket as before. With `DRIVER_NAME` set it needs `INVOCATION_ID`, `LOGBOOK_READ_SOCKET` and `LOGBOOK_WRITE_SOCKET`, refuses to start if the socket's, the effort's or the rehearsal's (`CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS`) variables are also set, since a unit with no sign-in would end live allows, writes its driver process serving entry, and carries out each model call the airlock allows the driver through `is_driver_unit_take_loop`.

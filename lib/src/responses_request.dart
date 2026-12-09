@@ -184,8 +184,13 @@ const ranLine = '[tool ran]';
 const failedLine = '[tool failed]';
 const refusedLine = '[refused by the airlock: nothing ran]';
 
-/// [result] as `function_call_output` text.
+/// [result] as `function_call_output` text. A result with images is a
+/// [FormatException]: this driver doesn't send images, and sending the text
+/// alone would let the model answer as if it had seen them.
 String toolOutput(ToolResult result) => switch (result) {
+  ToolRan(:final images) when images.isNotEmpty => throw const FormatException(
+    'request has a tool result with images, which this driver does not send',
+  ),
   ToolRan(:final text) => '$ranLine\n$text',
   ToolFailed(:final text) => '$failedLine\n$text',
   ToolRefused(:final why) => '$refusedLine\n$why',
