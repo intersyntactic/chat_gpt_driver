@@ -2,7 +2,8 @@
 
 ## 0.6.1
 
-- On `is_logbook_format` ^0.5.2 and `is_driver_unit_take_loop` ^0.2.1, as infra's cutover pin list locks them. The logbook's final take refusals (`take-body`, `take-user-not-sender`, `driver-version-expected-body`) are now read as final, not retried forever. A take or outcome refused because the chain's taking driver process is still alive is sent again after a wait.
+- `bin/stopped.dart`, the driver unit's stop hook: infra runs it as `ExecStopPost=`, as the driver's user, and it writes `driver-process-stopped` for `DRIVER_NAME` to `LOGBOOK_WRITE_SOCKET`. It is `is_driver_unit_take_loop`'s `driver_process_stopped.dart`.
+- On `is_logbook_format` ^0.5.2, `is_driver_unit_take_loop` ^0.2.3 and `is_driver_version_check` ^0.5.0, as infra's cutover pin list locks them. An outcome for a driver that threw now names only the exception's type, since its text may quote the action's input. The logbook's final take refusals (`take-body`, `take-user-not-sender`, `driver-version-expected-body`) are now read as final, not retried forever. A take or outcome refused because the chain's taking driver process is still alive is sent again after a wait.
 
 ## 0.6.0
 

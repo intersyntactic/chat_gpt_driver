@@ -181,18 +181,18 @@ packages:
     dependency: "direct main"
     description:
       name: is_driver_unit_take_loop
-      sha256: "8e406cfcbb79fc0a77f01a7797aae24d9ee9d4467d267fc2031e76aae93da070"
+      sha256: fa16d5bc1c65d9ca435b15437ce700f334a502da112296208d8c0c7dedad36c7
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.1"
+    version: "0.2.3"
   is_driver_version_check:
     dependency: "direct main"
     description:
       name: is_driver_version_check
-      sha256: "6f72e2491a1f8ddfff80e9c52fd1c1835c639330b2f4e5da0c63ae0463056ed0"
+      sha256: "7aad795a66646c27658f854ec94d4aa91f67fdc75b47604e78ddbe33f7985b76"
       url: "https://pub.dev"
     source: hosted
-    version: "0.4.0"
+    version: "0.5.0"
   is_file_request_vocabulary:
     dependency: transitive
     description:
