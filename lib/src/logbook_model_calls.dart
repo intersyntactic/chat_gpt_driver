@@ -204,8 +204,8 @@ const maxTexts = 16 << 20;
 /// would go out without the granted effort. [NothingRan] with why when any
 /// of that fails, since nothing has been sent.
 ///
-/// The airlock checks the same before it allows; this is the driver's own
-/// check of what it is about to send.
+/// This check does not rely on the airlock having made it: it is the last
+/// one before the call leaves the machine.
 Future<Outcome<({String systemPrompt, ModelRequest request})>>
 readModelRequestTexts(ModelCallToTake call, GetsEntry get) async {
   try {
