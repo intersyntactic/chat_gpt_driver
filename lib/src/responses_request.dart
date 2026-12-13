@@ -82,14 +82,14 @@ import 'prompt_cache_key.dart';
   final input = <JsonObject>[
     if (request.tools.isNotEmpty) _toolsFromHere(request.tools),
     if (request.namedTools.isNotEmpty)
-      _message('developer', namedToolsNote(request.namedTools)),
+      _message(_Role.developer, namedToolsNote(request.namedTools)),
     for (final turn in request.turns)
       ...switch (turn) {
-        UserSaid(:final text) => [_message('user', text)],
-        AgentSaid(:final text) => [_message('assistant', text)],
+        UserSaid(:final text) => [_message(_Role.user, text)],
+        AgentSaid(:final text) => [_message(_Role.assistant, text)],
         AgentCalledTools(:final text, :final calls, :final continuation) => [
           ...?_continued(continuation?.text),
-          if (text.isNotEmpty) _message('assistant', text),
+          if (text.isNotEmpty) _message(_Role.assistant, text),
           for (final call in calls)
             JsonObject.of({
               'type': 'function_call',
@@ -102,7 +102,14 @@ import 'prompt_cache_key.dart';
           JsonObject.of({
             'type': 'function_call_output',
             'call_id': callId.value,
-            'output': toolOutput(result),
+            'output': switch (result) {
+              ToolRan(:final images) when images.isNotEmpty => [
+                {'type': 'input_text', 'text': toolOutput(result)},
+                for (final image in images)
+                  {'type': 'input_image', 'image_url': _dataUrl(image)},
+              ],
+              ToolRan() || ToolFailed() || ToolRefused() => toolOutput(result),
+            },
           }),
         ],
         // ModelRequest admits only names still in namedTools here.
@@ -152,8 +159,11 @@ String namedToolsNote(List<OfferedTool> namedTools) =>
     'until they are defined later in this conversation: '
     '${[for (final t in namedTools) t.name.value].join(', ')}.';
 
-JsonObject _message(String role, String text) =>
-    JsonObject.of({'role': role, 'content': text});
+/// Who says a message in the input, its name the wire spelling.
+enum _Role { user, assistant, developer }
+
+JsonObject _message(_Role role, String text) =>
+    JsonObject.of({'role': role.name, 'content': text});
 
 /// The items a continuation holds, sent back unchanged ahead of the calls
 /// they led to.
@@ -184,14 +194,14 @@ const ranLine = '[tool ran]';
 const failedLine = '[tool failed]';
 const refusedLine = '[refused by the airlock: nothing ran]';
 
-/// [result] as `function_call_output` text. A result with images is a
-/// [FormatException]: this driver doesn't send images, and sending the text
-/// alone would let the model answer as if it had seen them.
+/// [result] as `function_call_output` text. A result with images sends this
+/// as its first item, ahead of the images.
 String toolOutput(ToolResult result) => switch (result) {
-  ToolRan(:final images) when images.isNotEmpty => throw const FormatException(
-    'request has a tool result with images, which this driver does not send',
-  ),
   ToolRan(:final text) => '$ranLine\n$text',
   ToolFailed(:final text) => '$failedLine\n$text',
   ToolRefused(:final why) => '$refusedLine\n$why',
 };
+
+/// [image] as an `input_image` URL, its media type read from its bytes.
+String _dataUrl(ToolImage image) =>
+    'data:${image.format.mediaType};base64,${image.base64Text}';

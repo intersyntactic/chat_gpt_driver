@@ -918,11 +918,13 @@ void main() {
       },
     );
 
-    test('refuses a tool result with images without calling', () async {
+    test('sends a tool result with images as text then each image', () async {
+      answer = (200, sse([completed('OK', usage)]));
       final id = ToolCallId.parse('call_1')!;
       final png = ToolImage.fromBytes(const [
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
       ])!;
+      final jpeg = ToolImage.fromBytes(const [0xFF, 0xD8, 0xFF, 0xE0])!;
       final (out, _) = await ask(
         requestOf([
           const UserSaid('Go'),
@@ -938,12 +940,28 @@ void main() {
           ),
           ToolAnswered(
             callId: id,
-            result: ToolRan.withImages('the screen', [png]),
+            result: ToolRan.withImages('the screen', [png, jpeg]),
           ),
         ]),
       );
-      expect((out as NothingRan).why, contains('images'));
-      expect(seen, isEmpty);
+      expect(out, isA<Ran>());
+      final input =
+          bodyOf(seen.last)['input']! as List<Object?>; // cast-ok: test
+      expect(input.last, {
+        'type': 'function_call_output',
+        'call_id': 'call_1',
+        'output': [
+          {'type': 'input_text', 'text': '[tool ran]\nthe screen'},
+          {
+            'type': 'input_image',
+            'image_url': 'data:image/png;base64,iVBORw0KGgo=',
+          },
+          {
+            'type': 'input_image',
+            'image_url': 'data:image/jpeg;base64,/9j/4A==',
+          },
+        ],
+      });
     });
 
     test('arguments that are not a JSON object stopped partway', () async {
