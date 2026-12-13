@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A tool result carrying images is sent to the model, where it was refused as `NothingRan`. Its `function_call_output` holds an `output` array: the driver's `[tool ran]` line and the tool's text as one `input_text`, then one `input_image` per image, as a data URL with the media type read from the image's bytes. A result without images is sent as the same string as before.
+
 ## 0.7.1
 
 - `bin/stopped.dart`, the driver unit's stop hook: infra runs it as `ExecStopPost=`, as the driver's user, and it writes `driver-process-stopped` for `DRIVER_NAME` to `LOGBOOK_WRITE_SOCKET`. It is `is_driver_unit_take_loop`'s `driver_process_stopped.dart`.

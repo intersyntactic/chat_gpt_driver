@@ -102,7 +102,14 @@ import 'prompt_cache_key.dart';
           JsonObject.of({
             'type': 'function_call_output',
             'call_id': callId.value,
-            'output': toolOutput(result),
+            'output': switch (result) {
+              ToolRan(:final images) when images.isNotEmpty => [
+                {'type': 'input_text', 'text': toolOutput(result)},
+                for (final image in images)
+                  {'type': 'input_image', 'image_url': _dataUrl(image)},
+              ],
+              ToolRan() || ToolFailed() || ToolRefused() => toolOutput(result),
+            },
           }),
         ],
         // ModelRequest admits only names still in namedTools here.
@@ -184,14 +191,14 @@ const ranLine = '[tool ran]';
 const failedLine = '[tool failed]';
 const refusedLine = '[refused by the airlock: nothing ran]';
 
-/// [result] as `function_call_output` text. A result with images is a
-/// [FormatException]: this driver doesn't send images, and sending the text
-/// alone would let the model answer as if it had seen them.
+/// [result] as `function_call_output` text. A result with images sends this
+/// as its first item, ahead of the images.
 String toolOutput(ToolResult result) => switch (result) {
-  ToolRan(:final images) when images.isNotEmpty => throw const FormatException(
-    'request has a tool result with images, which this driver does not send',
-  ),
   ToolRan(:final text) => '$ranLine\n$text',
   ToolFailed(:final text) => '$failedLine\n$text',
   ToolRefused(:final why) => '$refusedLine\n$why',
 };
+
+/// [image] as an `input_image` URL, its media type read from its bytes.
+String _dataUrl(ToolImage image) =>
+    'data:${image.format.mediaType};base64,${image.base64Text}';
