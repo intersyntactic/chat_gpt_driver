@@ -82,14 +82,14 @@ import 'prompt_cache_key.dart';
   final input = <JsonObject>[
     if (request.tools.isNotEmpty) _toolsFromHere(request.tools),
     if (request.namedTools.isNotEmpty)
-      _message('developer', namedToolsNote(request.namedTools)),
+      _message(_Role.developer, namedToolsNote(request.namedTools)),
     for (final turn in request.turns)
       ...switch (turn) {
-        UserSaid(:final text) => [_message('user', text)],
-        AgentSaid(:final text) => [_message('assistant', text)],
+        UserSaid(:final text) => [_message(_Role.user, text)],
+        AgentSaid(:final text) => [_message(_Role.assistant, text)],
         AgentCalledTools(:final text, :final calls, :final continuation) => [
           ...?_continued(continuation?.text),
-          if (text.isNotEmpty) _message('assistant', text),
+          if (text.isNotEmpty) _message(_Role.assistant, text),
           for (final call in calls)
             JsonObject.of({
               'type': 'function_call',
@@ -159,8 +159,11 @@ String namedToolsNote(List<OfferedTool> namedTools) =>
     'until they are defined later in this conversation: '
     '${[for (final t in namedTools) t.name.value].join(', ')}.';
 
-JsonObject _message(String role, String text) =>
-    JsonObject.of({'role': role, 'content': text});
+/// Who says a message in the input, its name the wire spelling.
+enum _Role { user, assistant, developer }
+
+JsonObject _message(_Role role, String text) =>
+    JsonObject.of({'role': role.name, 'content': text});
 
 /// The items a continuation holds, sent back unchanged ahead of the calls
 /// they led to.
