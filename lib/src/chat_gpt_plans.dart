@@ -8,6 +8,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'direct_http_client.dart';
 import 'loose_fields.dart';
+import 'plan_usage_headers.dart';
 import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
@@ -230,6 +231,7 @@ final class ChatGptPlans {
       final why = 'chatgpt: HTTP ${response.statusCode}${_errorOf(text)}';
       return _failed(StoppedPartway(why: why, done: null));
     }
+    final plan = planUsageOf(_singleHeaders(response.headers));
     final done = <int, OutputItem>{};
     final arrived = StringBuffer();
     // With `store: false` a response can list no output: then the done
@@ -252,14 +254,19 @@ final class ChatGptPlans {
           _logReasoning(call, spent);
           final items = itemsOf(output);
           return (Future<int?> window) async =>
-              _reply(items, _usage(spent, await window), call);
+              _reply(items, _usage(spent, await window), plan, call);
         case CutOff(:final output, :final spent, :final reason):
           _log('$call: cut off: $reason');
           _logReasoning(call, spent);
           // Calls in a cut-off reply may be partial, so only its text counts.
           final text = _textOf(itemsOf(output));
-          return (Future<int?> window) async =>
-              Ran(CutOffReply(text: text, usage: _usage(spent, await window)));
+          return (Future<int?> window) async => Ran(
+            CutOffReply(
+              text: text,
+              usage: _usage(spent, await window),
+              planUsage: plan,
+            ),
+          );
         case Stopped(:final why):
           return _failed(StoppedPartway(why: 'chatgpt: $why', done: null));
         case Unreadable():
@@ -300,6 +307,7 @@ final class ChatGptPlans {
   Outcome<ModelReply> _reply(
     List<OutputItem> items,
     ModelUsage? usage,
+    PlanUsage? plan,
     String call,
   ) {
     final text = _textOf(items);
@@ -324,7 +332,9 @@ final class ChatGptPlans {
         );
       }
     }
-    if (calls.isEmpty) return Ran(FinishedReply(text: text, usage: usage));
+    if (calls.isEmpty) {
+      return Ran(FinishedReply(text: text, usage: usage, planUsage: plan));
+    }
     final reasoning = [
       for (final item in items)
         if (item case ReasoningItem(:final json)) json,
@@ -337,8 +347,18 @@ final class ChatGptPlans {
             ? null
             : ProviderContinuation.parse(jsonEncode(reasoning)),
         usage: usage,
+        planUsage: plan,
       ),
     );
+  }
+
+  /// Each header that came once, by its lower-case name.
+  static Map<String, String> _singleHeaders(HttpHeaders headers) {
+    final single = <String, String>{};
+    headers.forEach((name, values) {
+      if (values.length == 1) single[name.toLowerCase()] = values.single;
+    });
+    return single;
   }
 
   /// `: <code>: <message>` from an error body, such as

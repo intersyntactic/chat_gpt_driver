@@ -2,6 +2,7 @@
 
 ## 0.8.0
 
+- A reply carries `planUsage` when ChatGPT's response headers report the plan's rate limits: each `x-<id>-primary-…` and `x-<id>-secondary-…` window becomes a `PlanWindow` (used percent ÷ 100, window minutes, reset time), `x-codex-…` as the general limit and any other family named by its `limit-name` header or its id. A response with none leaves it null, which says nothing about the plan, not that it is unlimited. Statuses are null: the headers say how much is used, not whether calls are let through.
 - A tool result carrying images is sent to the model, where it was refused as `NothingRan`. Its `function_call_output` holds an `output` array: the driver's `[tool ran]` line and the tool's text as one `input_text`, then one `input_image` per image, as a data URL with the media type read from the image's bytes. A result without images is sent as the same string as before.
 
 ## 0.7.1
