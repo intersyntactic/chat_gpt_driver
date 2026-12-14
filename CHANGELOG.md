@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - A reply carries `planUsage` when ChatGPT's response headers report the plan's rate limits: each `x-<id>-primary-…` and `x-<id>-secondary-…` window becomes a `PlanWindow` (used percent ÷ 100, window minutes, reset time), `x-codex-…` as the general limit and any other family named by its `limit-name` header or its id. A response with none leaves it null, which says nothing about the plan, not that it is unlimited. Statuses are null: the headers say how much is used, not whether calls are let through.
 
