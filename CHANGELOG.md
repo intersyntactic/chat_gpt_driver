@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - A tool result carrying images is sent to the model, where it was refused as `NothingRan`. Its `function_call_output` holds an `output` array: the driver's `[tool ran]` line and the tool's text as one `input_text`, then one `input_image` per image, as a data URL with the media type read from the image's bytes. A result without images is sent as the same string as before.
 
