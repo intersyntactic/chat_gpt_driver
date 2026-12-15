@@ -251,8 +251,8 @@ void main() {
     expect(inputOf(frames[2]), hasLength(3));
   });
 
-  test('a socket closed before any event is reopened and the request sent '
-      'whole on the new one', () async {
+  test('a socket closed before any event stops the call partway, unsent '
+      'again, and the next call opens a new socket', () async {
     answers = (n) => switch (n) {
       0 => [
         completed('resp_1', [said('Hello')]),
@@ -270,7 +270,16 @@ void main() {
         const UserSaid('And?'),
       ]),
     );
-    expect((outcome as Ran<ModelReply>).output.text, 'More');
+    expect(outcome, isA<StoppedPartway<ModelReply>>());
+    expect(frames, hasLength(2), reason: 'it may have run, so not resent');
+    final next = await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect((next as Ran<ModelReply>).output.text, 'More');
     expect(upgrades, 2);
     expect(frames[2].containsKey('previous_response_id'), isFalse);
     expect(inputOf(frames[2]), hasLength(3));
@@ -365,9 +374,10 @@ void main() {
     expect(posts, 1);
   });
 
-  test('the socket is opened with the bearer token and the beta header, and '
-      'never through a proxy', () async {
+  test('the socket is opened with the bearer token and the beta header, '
+      'never through a proxy, and pings', () async {
     final seen = <Map<String, Object>>[];
+    final opened = <WebSocket>[];
     plans = ChatGptPlans(
       {
         cam: SignInFile(
@@ -380,13 +390,14 @@ void main() {
       connectSocket: (url, headers) {
         seen.add(headers);
         expect(url.scheme, 'ws');
-        return connectDirectly(url, headers);
+        return connectDirectly(url, headers)..then(opened.add, onError: (_) {});
       },
     );
     answers = (_) => [
       completed('resp_1', [said('Hello')]),
     ];
     await ask(turns([const UserSaid('Hi')]));
+    expect(opened.single.pingInterval, const Duration(seconds: 30));
     expect(seen.single, {
       'authorization': 'Bearer the-access-token',
       'OpenAI-Beta': 'responses_websockets=2026-02-06',

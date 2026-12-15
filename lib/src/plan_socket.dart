@@ -23,7 +23,7 @@ Future<WebSocket> connectDirectly(Uri url, Map<String, Object> headers) =>
       customClient: directHttpClient(),
     );
 
-/// The socket closed, or could not be reopened, before the reply was whole.
+/// The socket closed before the reply was whole.
 final class PlanSocketLost implements IOException {
   const PlanSocketLost(this.why);
   final String why;
@@ -41,10 +41,15 @@ final class PlanSocketLost implements IOException {
 /// when the new request's input starts with exactly what the socket holds,
 /// checked by fingerprint; anything else is sent whole. A continuation the
 /// server has lost (`previous_response_not_found`) is resent whole before
-/// the caller sees anything, and so is a request whose socket closed before
-/// its first event, once, on a new socket.
+/// the caller sees anything: the server said it ran nothing.
+///
+/// A request whose socket closes before its first event is not resent: the
+/// server may have begun it, so a resend could spend the call twice.
+/// Instead the socket pings every [pingEvery] while it is open, so a
+/// connection that died while idle is closed, and seen as closed, before
+/// anyone sends on it.
 final class PlanSocket {
-  PlanSocket._(this._url, this._headers, this._connect, this._socket)
+  PlanSocket._(this._socket)
     : _opened = DateTime.now(),
       _lastUsed = DateTime.now() {
     _listen(_socket);
@@ -56,6 +61,7 @@ final class PlanSocket {
     String bearer,
     ConnectsSocket connect, {
     Duration limit = const Duration(seconds: 15),
+    Duration pingEvery = const Duration(seconds: 30),
   }) async {
     final headers = <String, Object>{
       'authorization': 'Bearer $bearer',
@@ -63,16 +69,15 @@ final class PlanSocket {
     };
     try {
       final socket = await connect(url, headers).timeout(limit);
-      return PlanSocket._(url, headers, connect, socket);
+      // A pong not back within the interval closes the socket.
+      socket.pingInterval = pingEvery;
+      return PlanSocket._(socket);
     } on Exception {
       return null;
     }
   }
 
-  final Uri _url;
-  final Map<String, Object> _headers;
-  final ConnectsSocket _connect;
-  WebSocket _socket;
+  final WebSocket _socket;
   final DateTime _opened;
   DateTime _lastUsed;
 
@@ -81,7 +86,6 @@ final class PlanSocket {
   String? _whole;
   var _continuing = false;
   var _sawEvent = false;
-  var _reopened = false;
   var _closed = false;
 
   /// What the server holds for this socket once a reply is covered.
@@ -119,7 +123,6 @@ final class PlanSocket {
     _whole = jsonEncode(whole);
     _continuing = continues;
     _sawEvent = false;
-    _reopened = false;
     _covered = null;
     final controller = _current = StreamController<JsonObject?>();
     _socket.add(
@@ -160,7 +163,6 @@ final class PlanSocket {
   void _listen(WebSocket socket) {
     socket.listen(
       (data) {
-        if (!identical(socket, _socket)) return;
         _lastUsed = DateTime.now();
         final current = _current;
         if (current == null) return;
@@ -175,49 +177,15 @@ final class PlanSocket {
         if (_isLast(event)) _end(null);
       },
       onError: (Object _) {
-        if (!identical(socket, _socket)) return;
         _closed = true;
         _end(const PlanSocketLost('the socket failed'));
       },
       onDone: () {
-        if (!identical(socket, _socket)) return;
-        final whole = _whole;
-        if (_current != null && !_sawEvent && !_reopened && whole != null) {
-          _reopened = true;
-          unawaited(_reopenAndResend(whole, socket.closeCode));
-          return;
-        }
         _closed = true;
         _end(PlanSocketLost('the socket closed (code ${socket.closeCode})'));
       },
       cancelOnError: false,
     );
-  }
-
-  /// Opens a new socket and sends [whole] on it: the new one holds no
-  /// previous response.
-  Future<void> _reopenAndResend(String whole, int? closeCode) async {
-    try {
-      final reopened = await _connect(_url, _headers);
-      // Closed while reopening, as when the call timed out: send nothing.
-      if (_closed) {
-        unawaited(reopened.close());
-        return;
-      }
-      _socket = reopened;
-    } on Exception {
-      _closed = true;
-      _end(
-        PlanSocketLost(
-          'the socket closed before the reply (code $closeCode) and '
-          'could not be reopened',
-        ),
-      );
-      return;
-    }
-    _continuing = false;
-    _listen(_socket);
-    _socket.add(whole);
   }
 
   /// Ends the request in flight, with [error] when it failed.
