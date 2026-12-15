@@ -25,6 +25,9 @@ void main() {
   var upgrades = 0;
   final logged = <String>[];
   late Answers answers;
+  // Holds the context-window lookup open, which keeps a call between its
+  // last event and covering its reply.
+  Completer<void>? modelsHeld;
   final cam = ModelSignInName.parse('cam-chatgpt')!;
   final model = ModelName.parse('gpt-6.1-sol')!;
 
@@ -47,10 +50,12 @@ void main() {
     frames.clear();
     posts = 0;
     upgrades = 0;
+    modelsHeld = null;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       // wire-ok: the fake routes by the path the driver asks for.
       if (request.uri.path == '/v1/models') {
+        await modelsHeld?.future;
         request.response.write('{"models":[]}');
         await request.response.close();
         return;
@@ -279,6 +284,55 @@ void main() {
     final outcome = await ask(turns([const UserSaid('Hi')]));
     expect(outcome, isA<StoppedPartway<ModelReply>>());
     expect(upgrades, 1, reason: 'a reply already begun is not resent');
+  });
+
+  Future<void> untilLogged(String part) async {
+    while (!logged.any((line) => line.contains(part))) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  test('a call for a conversation whose socket another call holds goes by '
+      'POST, even after the first has read its last event', () async {
+    answers = (n) => [
+      completed('resp_${n + 1}', [said('Hello')]),
+    ];
+    modelsHeld = Completer<void>();
+    final first = ask(turns([const UserSaid('Hi')]));
+    await untilLogged('output tokens');
+    final second = await ask(turns([const UserSaid('Hi')]));
+    expect((second as Ran<ModelReply>).output.text, 'by POST');
+    modelsHeld!.complete();
+    expect(await first, isA<Ran<ModelReply>>());
+    expect(frames, hasLength(1), reason: 'the second never touched it');
+    expect(posts, 1);
+    expect(logged, contains(contains('mid-call, so over HTTP')));
+
+    // The first call's own reply is what the socket now holds.
+    await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect(frames.last['previous_response_id'], 'resp_1');
+    expect(inputOf(frames.last), [
+      {'role': 'user', 'content': 'And?'},
+    ]);
+  });
+
+  test('two first calls at once open one socket between them', () async {
+    answers = (n) => [
+      completed('resp_${n + 1}', [said('Hello')]),
+    ];
+    final both = await Future.wait([
+      ask(turns([const UserSaid('Hi')])),
+      ask(turns([const UserSaid('Hi')])),
+    ]);
+    expect(both, everyElement(isA<Ran<ModelReply>>()));
+    expect(upgrades, 1);
+    expect(posts, 1);
   });
 
   test('a server that will not upgrade is asked by POST', () async {

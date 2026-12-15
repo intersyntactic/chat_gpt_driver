@@ -50,46 +50,86 @@ final class ChatGptPlans {
   final bool _sockets;
   final ConnectsSocket _connectSocket;
 
-  /// Each conversation's socket, by the sign-in it was opened as.
-  final _open = <(ModelSignInName, PromptCacheKey), PlanSocket>{};
+  /// Each conversation's socket while no call holds it, by the sign-in it
+  /// was opened as. A call takes its socket out and puts it back once the
+  /// reply is covered, so no socket in here is mid-call.
+  final _free = <(ModelSignInName, PromptCacheKey), PlanSocket>{};
 
-  /// Closes every socket.
+  /// The conversations whose socket a call holds or is opening: a second
+  /// call for one of them goes over HTTP.
+  final _claimed = <(ModelSignInName, PromptCacheKey)>{};
+
+  /// The sockets calls hold, so [close] reaches them too.
+  final _held = <PlanSocket>{};
+
+  var _shut = false;
+
+  /// Closes every socket, held or free; none is kept after.
   void close() {
-    for (final socket in _open.values) {
+    _shut = true;
+    for (final socket in [..._free.values, ..._held]) {
       socket.close();
     }
-    _open.clear();
+    _free.clear();
+    _held.clear();
   }
 
-  /// A free socket for [key] as [signIn], opened if there is none; null
-  /// when one is mid-call or none opens, and the call goes as a POST.
-  Future<PlanSocket?> _socketFor(
+  /// Takes [key]'s socket as [signIn] for one call, opening one if there is
+  /// none; null when another call holds it or none opens, and the call goes
+  /// as a POST. The claim is made before any await, so two calls cannot
+  /// take one socket. Every socket taken goes to [_putBack].
+  Future<PlanSocket?> _take(
     ModelSignInName signIn,
     PromptCacheKey key,
     AccessToken token,
     String call,
   ) async {
-    if (!_sockets) return null;
-    final now = DateTime.now();
-    _open.removeWhere((_, socket) {
-      if (!socket.busy && socket.staleAt(now)) socket.close();
-      return socket.closed;
-    });
-    if (_open[(signIn, key)] case final socket?) {
-      if (!socket.busy) return socket;
+    if (!_sockets || _shut) return null;
+    final slot = (signIn, key);
+    if (!_claimed.add(slot)) {
       _log('$call: its socket is mid-call, so over HTTP');
       return null;
+    }
+    final now = DateTime.now();
+    _free.removeWhere((_, socket) {
+      if (socket.staleAt(now)) socket.close();
+      return socket.closed;
+    });
+    if (_free.remove(slot) case final socket?) {
+      _held.add(socket);
+      return socket;
     }
     final opened = await PlanSocket.open(
       _endpoint.replace(scheme: _endpoint.isScheme('http') ? 'ws' : 'wss'),
       token.value,
       _connectSocket,
     );
-    if (opened == null) {
+    if (opened == null || _shut) {
+      opened?.close();
+      _claimed.remove(slot);
       _log('$call: no socket opened, so over HTTP');
       return null;
     }
-    return _open[(signIn, key)] = opened;
+    _held.add(opened);
+    return opened;
+  }
+
+  /// Ends [socket]'s call: back in the pool for [signIn] and [key] when
+  /// [reusable] (its last event read), closed otherwise.
+  void _putBack(
+    ModelSignInName signIn,
+    PromptCacheKey key,
+    PlanSocket socket, {
+    required bool reusable,
+  }) {
+    final slot = (signIn, key);
+    _claimed.remove(slot);
+    _held.remove(socket);
+    if (reusable && !_shut && !socket.closed) {
+      _free[slot] = socket;
+    } else {
+      socket.close();
+    }
   }
 
   /// How long one call may run before it is abandoned.
@@ -133,7 +173,10 @@ final class ChatGptPlans {
       return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
     }
     final call = '$signIn $model';
-    final socket = await _socketFor(signIn, built.key, token, call);
+    final taken = await _take(signIn, built.key, token, call);
+    // Closed while no call held it, or while opening: nothing is sent on it.
+    final socket = taken != null && !taken.closed ? taken : null;
+    var reusable = false;
     final http = directHttpClient();
     // Looked up beside the call on a client of its own, so the call's close
     // cannot cut it off; it never throws an Exception. It is awaited only
@@ -141,18 +184,23 @@ final class ChatGptPlans {
     // a reply already in hand into a timeout; it bounds itself.
     final contextWindow = _contextWindow(signIn, model, token);
     try {
-      final (:finish, :id) = await switch (socket) {
-        null => _overHttp(http, token, built, report, call),
+      final (:read, :sent) = switch (socket) {
+        null => (read: _overHttp(http, token, built, report, call), sent: null),
         final socket => _overSocket(socket, built.body, report, call),
-      }.timeout(limit);
+      };
+      final (:finish, :id) = await read.timeout(limit);
       final outcome = await finish(contextWindow);
-      if ((socket, id, outcome) case (
+      if ((socket, sent, id, outcome) case (
         final socket?,
+        final sent?,
         final id?,
         Ran(:final output),
       )) {
-        if (replyItems(output) case final items?) socket.covers(id, items);
+        if (replyItems(output) case final items?) {
+          socket.covers(sent, id, items);
+        }
       }
+      reusable = true;
       return outcome;
     } on TimeoutException {
       return StoppedPartway(
@@ -182,8 +230,10 @@ final class ChatGptPlans {
     } finally {
       http.close(force: true);
       // A socket whose call ended before its last event holds a reply no
-      // one reads, so it is not used again.
-      if (socket != null && socket.busy) socket.close();
+      // one reads, so it is closed rather than put back.
+      if (taken != null) {
+        _putBack(signIn, built.key, taken, reusable: reusable);
+      }
     }
   }
 
@@ -302,19 +352,19 @@ final class ChatGptPlans {
 
   /// Sends [body] on [socket]: as a continuation when the socket holds the
   /// start of its input.
-  Future<_Read> _overSocket(
+  ({Future<_Read> read, SentRequest sent}) _overSocket(
     PlanSocket socket,
     String body,
     void Function(ReplyArriving piece) report,
     String call,
   ) {
-    final events = socket.send(JsonObject.decode(body));
+    final (:events, :sent) = socket.send(JsonObject.decode(body));
     _log(
       socket.continued
           ? '$call: over its socket, continuing'
           : '$call: over a socket, whole',
     );
-    return _read(events, null, report, call);
+    return (read: _read(events, null, report, call), sent: sent);
   }
 
   /// Reads a call's [events] to its end: what finishes the outcome, and the

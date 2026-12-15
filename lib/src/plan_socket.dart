@@ -87,10 +87,6 @@ final class PlanSocket {
   /// What the server holds for this socket once a reply is covered.
   ({String id, int items, Digest fingerprint})? _covered;
 
-  /// The request just sent, until its reply is covered or it fails.
-  ({String head, List<JsonObject> input})? _sent;
-
-  bool get busy => _current != null;
   bool get closed => _closed;
 
   /// Whether the socket is too old or idle to use: OpenAI ends a
@@ -100,10 +96,12 @@ final class PlanSocket {
       now.difference(_lastUsed) > const Duration(minutes: 10);
 
   /// Sends [body], a whole Responses body, and streams its events: as a
-  /// continuation when the socket holds the start of its input.
-  Stream<JsonObject?> send(JsonObject body) {
+  /// continuation when the socket holds the start of its input. The caller
+  /// holds the socket alone until the stream ends, and passes [sent] to
+  /// [covers] once the reply is whole.
+  ({Stream<JsonObject?> events, SentRequest sent}) send(JsonObject body) {
     if (_closed) throw const PlanSocketLost('the socket had closed');
-    if (busy) throw StateError('a socket takes one request at a time');
+    assert(_current == null, 'a socket takes one request at a time');
     final input = [...body.objects('input')];
     final head =
         '${_fingerprint([body.raw('model'), body.raw('instructions')], const [])}';
@@ -123,7 +121,6 @@ final class PlanSocket {
     _sawEvent = false;
     _reopened = false;
     _covered = null;
-    _sent = (head: head, input: input);
     final controller = _current = StreamController<JsonObject?>();
     _socket.add(
       continues
@@ -134,24 +131,24 @@ final class PlanSocket {
             })
           : _whole,
     );
-    return controller.stream;
+    return (
+      events: controller.stream,
+      sent: SentRequest._(head, List.unmodifiable(input)),
+    );
   }
 
   /// Whether the request just sent went as a continuation.
   bool get continued => _continuing;
 
-  /// Records that the response [id] answered the request just sent, and
-  /// that the next request carries the reply as [replyItems].
-  void covers(String id, List<JsonObject> replyItems) {
-    final sent = _sent;
-    if (sent == null) return;
-    final items = [...sent.input, ...replyItems];
+  /// Records that the response [id] answered [sent], and that the next
+  /// request carries the reply as [replyItems].
+  void covers(SentRequest sent, String id, List<JsonObject> replyItems) {
+    final items = [...sent._input, ...replyItems];
     _covered = (
       id: id,
       items: items.length,
-      fingerprint: _fingerprint([sent.head], items),
+      fingerprint: _fingerprint([sent._head], items),
     );
-    _sent = null;
   }
 
   void close() {
@@ -229,10 +226,7 @@ final class PlanSocket {
     _current = null;
     _whole = null;
     if (current == null) return;
-    if (error != null) {
-      _sent = null;
-      current.addError(error);
-    }
+    if (error != null) current.addError(error);
     unawaited(current.close());
   }
 
@@ -267,6 +261,13 @@ final class PlanSocket {
     utf8Sink.close();
     return out.digest!;
   }
+}
+
+/// A request as [PlanSocket.send] sent it, for [PlanSocket.covers].
+final class SentRequest {
+  SentRequest._(this._head, this._input);
+  final String _head;
+  final List<JsonObject> _input;
 }
 
 final class _DigestSink implements Sink<Digest> {
