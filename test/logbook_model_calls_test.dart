@@ -439,6 +439,12 @@ void main() {
           await request.response.close();
           return;
         }
+        // This fake speaks HTTP only, so the driver falls back from a socket.
+        if (WebSocketTransformer.isUpgradeRequest(request)) {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          return;
+        }
         bodies.add(await utf8.decoder.bind(request).join());
         final event = {
           'type': 'response.completed',

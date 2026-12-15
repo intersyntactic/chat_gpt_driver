@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Calls go over a WebSocket kept per conversation (`wss://` beside the endpoint, `OpenAI-Beta: responses_websockets=2026-02-06`), so a later turn can reuse the prompt cache. A turn whose input starts with exactly what the socket already holds (the earlier input and the reply, as the next request carries it, checked by SHA-256 fingerprint) is sent as a continuation: `previous_response_id` and only the new items. Any other turn is sent whole. A continuation the server no longer holds is resent whole on the same socket, and a socket that closes before its first event is reopened once and the request resent whole. A call goes as a POST, as before, when no socket opens or its conversation's socket is mid-call. Sockets close after 10 minutes idle or 55 minutes open.
+- The driver's log says how each call went: over a socket, whole or continuing, or why it went over HTTP.
+
 ## 0.9.0
 
 - A reply carries `planUsage` when ChatGPT's response headers report the plan's rate limits: each `x-<id>-primary-…` and `x-<id>-secondary-…` window becomes a `PlanWindow` (used percent ÷ 100, window minutes, reset time), `x-codex-…` as the general limit and any other family named by its `limit-name` header or its id. A response with none leaves it null, which says nothing about the plan, not that it is unlimited. Statuses are null: the headers say how much is used, not whether calls are let through.

@@ -1,0 +1,342 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checked_json/checked_json.dart';
+import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:test/test.dart';
+
+import 'package:is_chat_gpt_driver/src/responses_request.dart' show toolOutput;
+
+import 'token_reply_for_tests.dart';
+
+/// What the fake does with the [frame]th frame a socket sent it: each event
+/// to send back in turn, where null closes the socket.
+typedef Answers = List<Map<String, Object?>?> Function(int frame);
+
+void main() {
+  late HttpServer server;
+  late Directory dir;
+  late ChatGptPlans plans;
+  final frames = <Map<String, Object?>>[];
+  var posts = 0;
+  var upgrades = 0;
+  final logged = <String>[];
+  late Answers answers;
+  final cam = ModelSignInName.parse('cam-chatgpt')!;
+  final model = ModelName.parse('gpt-6.1-sol')!;
+
+  Map<String, Object?> completed(String id, List<Map<String, Object?>> out) => {
+    'type': 'response.completed',
+    'response': {
+      'id': id,
+      'output': out,
+      'usage': {'input_tokens': 10, 'output_tokens': 2},
+    },
+  };
+  Map<String, Object?> said(String text) => {
+    'type': 'message',
+    'content': [
+      {'type': 'output_text', 'text': text},
+    ],
+  };
+
+  setUp(() async {
+    frames.clear();
+    posts = 0;
+    upgrades = 0;
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      // wire-ok: the fake routes by the path the driver asks for.
+      if (request.uri.path == '/v1/models') {
+        request.response.write('{"models":[]}');
+        await request.response.close();
+        return;
+      }
+      if (!WebSocketTransformer.isUpgradeRequest(request)) {
+        posts++;
+        await request.drain<void>();
+        request.response.write(
+          'data: ${jsonEncode(completed('resp_http', [said('by POST')]))}\n\n',
+        );
+        await request.response.close();
+        return;
+      }
+      upgrades++;
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((data) {
+        frames.add(
+          jsonDecode(data as String) // cast-ok: the driver sends text frames
+              as Map<String, Object?>, // cast-ok: each frame is an object
+        );
+        for (final event in answers(frames.length - 1)) {
+          if (event == null) {
+            unawaited(socket.close());
+            return;
+          }
+          socket.add(jsonEncode(event));
+        }
+      });
+    });
+    dir = await Directory.systemTemp.createTemp('sockets');
+    logged.clear();
+    plans = ChatGptPlans(
+      {
+        cam: SignInFile(
+          File('${dir.path}/cam-chatgpt'),
+          signInFor(access: 'the-access-token', now: DateTime.now()),
+          refresh: (_) => fail('refreshed'),
+        ),
+      },
+      endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'),
+      log: logged.add,
+    );
+  });
+
+  tearDown(() async {
+    plans.close();
+    await server.close(force: true);
+    await dir.delete(recursive: true);
+  });
+
+  Future<Outcome<ModelReply>> ask(String request) =>
+      plans.ask(cam, model, 'You are Cam.', request, effort: null);
+
+  String turns(List<ModelTurn> turns) =>
+      ModelRequest(tools: const [], turns: turns).encode();
+
+  List<Object?> inputOf(Map<String, Object?> frame) =>
+      frame['input']! as List<Object?>; // cast-ok: the driver's own frame
+
+  test('a first call goes over a socket, whole, and not by POST', () async {
+    answers = (_) => [
+      completed('resp_1', [said('Hello')]),
+    ];
+    final outcome = await ask(turns([const UserSaid('Hi')]));
+    expect((outcome as Ran<ModelReply>).output.text, 'Hello');
+    expect(posts, 0);
+    expect(frames.single['type'], 'response.create');
+    expect(frames.single.containsKey('stream'), isFalse);
+    expect(frames.single.containsKey('previous_response_id'), isFalse);
+    expect(inputOf(frames.single), [
+      {'role': 'user', 'content': 'Hi'},
+    ]);
+  });
+
+  test('a turn that only adds to the conversation continues from the '
+      'previous response, sending only what is new', () async {
+    answers = (n) => [
+      completed('resp_${n + 1}', [said(n == 0 ? 'Hello' : 'More')]),
+    ];
+    await ask(turns([const UserSaid('Hi')]));
+    final outcome = await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect((outcome as Ran<ModelReply>).output.text, 'More');
+    expect(logged, [
+      'cam-chatgpt gpt-6.1-sol: over a socket, whole',
+      'cam-chatgpt gpt-6.1-sol: 2 output tokens, reasoning not reported',
+      'cam-chatgpt gpt-6.1-sol: over its socket, continuing',
+      'cam-chatgpt gpt-6.1-sol: 2 output tokens, reasoning not reported',
+    ]);
+    expect(upgrades, 1, reason: 'one socket for the conversation');
+    expect(frames[1]['previous_response_id'], 'resp_1');
+    expect(inputOf(frames[1]), [
+      {'role': 'user', 'content': 'And?'},
+    ]);
+  });
+
+  test('tool calls and their answers continue too', () async {
+    answers = (n) => [
+      n == 0
+          ? completed('resp_1', [
+              {
+                'type': 'reasoning',
+                'id': 'rs_1',
+                'summary': <Object>[],
+                'encrypted_content': 'gAAAA…',
+              },
+              {
+                'type': 'function_call',
+                'call_id': 'call_1',
+                'name': 'fetch_page',
+                'arguments': '{"url":"https://example.com"}',
+              },
+            ])
+          : completed('resp_2', [said('Done')]),
+    ];
+    final first = await ask(turns([const UserSaid('Look it up')]));
+    final reply = (first as Ran<ModelReply>).output as ProposedToolCalls;
+    await ask(
+      turns([
+        const UserSaid('Look it up'),
+        AgentCalledTools(
+          text: reply.text,
+          calls: reply.calls,
+          continuation: reply.continuation,
+        ),
+        ToolAnswered(
+          callId: reply.calls.single.id,
+          result: const ToolRan('a page'),
+        ),
+      ]),
+    );
+    expect(frames[1]['previous_response_id'], 'resp_1');
+    expect(inputOf(frames[1]), [
+      {
+        'type': 'function_call_output',
+        'call_id': 'call_1',
+        'output': toolOutput(const ToolRan('a page')),
+      },
+    ]);
+  });
+
+  test('a conversation whose history changed is sent whole', () async {
+    answers = (n) => [
+      completed('resp_${n + 1}', [said('Hello')]),
+    ];
+    await ask(turns([const UserSaid('Hi')]));
+    await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello, edited'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect(frames[1].containsKey('previous_response_id'), isFalse);
+    expect(inputOf(frames[1]), hasLength(3));
+  });
+
+  test('a continuation the server lost is resent whole before anyone sees '
+      'the error', () async {
+    answers = (n) => switch (n) {
+      0 => [
+        completed('resp_1', [said('Hello')]),
+      ],
+      1 => [
+        {
+          'type': 'error',
+          'error': {
+            'code': 'previous_response_not_found',
+            'message': 'Previous response with id resp_1 not found.',
+          },
+        },
+      ],
+      _ => [
+        completed('resp_2', [said('More')]),
+      ],
+    };
+    await ask(turns([const UserSaid('Hi')]));
+    final outcome = await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect((outcome as Ran<ModelReply>).output.text, 'More');
+    expect(frames[1]['previous_response_id'], 'resp_1');
+    expect(frames[2].containsKey('previous_response_id'), isFalse);
+    expect(inputOf(frames[2]), hasLength(3));
+  });
+
+  test('a socket closed before any event is reopened and the request sent '
+      'whole on the new one', () async {
+    answers = (n) => switch (n) {
+      0 => [
+        completed('resp_1', [said('Hello')]),
+      ],
+      1 => [null],
+      _ => [
+        completed('resp_2', [said('More')]),
+      ],
+    };
+    await ask(turns([const UserSaid('Hi')]));
+    final outcome = await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect((outcome as Ran<ModelReply>).output.text, 'More');
+    expect(upgrades, 2);
+    expect(frames[2].containsKey('previous_response_id'), isFalse);
+    expect(inputOf(frames[2]), hasLength(3));
+  });
+
+  test('a socket closed mid-reply stops the call partway', () async {
+    answers = (_) => [
+      {'type': 'response.output_text.delta', 'delta': 'Hel'},
+      null,
+    ];
+    final outcome = await ask(turns([const UserSaid('Hi')]));
+    expect(outcome, isA<StoppedPartway<ModelReply>>());
+    expect(upgrades, 1, reason: 'a reply already begun is not resent');
+  });
+
+  test('a server that will not upgrade is asked by POST', () async {
+    await server.close(force: true);
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      // wire-ok: the fake routes by the path the driver asks for.
+      if (request.uri.path == '/v1/models' ||
+          WebSocketTransformer.isUpgradeRequest(request)) {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+        return;
+      }
+      posts++;
+      await request.drain<void>();
+      request.response.write(
+        'data: ${jsonEncode(completed('resp_http', [said('by POST')]))}\n\n',
+      );
+      await request.response.close();
+    });
+    plans = ChatGptPlans({
+      cam: SignInFile(
+        File('${dir.path}/cam-chatgpt'),
+        signInFor(access: 'the-access-token', now: DateTime.now()),
+        refresh: (_) => fail('refreshed'),
+      ),
+    }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
+    final outcome = await ask(turns([const UserSaid('Hi')]));
+    expect((outcome as Ran<ModelReply>).output.text, 'by POST');
+    expect(posts, 1);
+  });
+
+  test('the socket is opened with the bearer token and the beta header, and '
+      'never through a proxy', () async {
+    final seen = <Map<String, Object>>[];
+    plans = ChatGptPlans(
+      {
+        cam: SignInFile(
+          File('${dir.path}/cam-chatgpt'),
+          signInFor(access: 'the-access-token', now: DateTime.now()),
+          refresh: (_) => fail('refreshed'),
+        ),
+      },
+      endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'),
+      connectSocket: (url, headers) {
+        seen.add(headers);
+        expect(url.scheme, 'ws');
+        return connectDirectly(url, headers);
+      },
+    );
+    answers = (_) => [
+      completed('resp_1', [said('Hello')]),
+    ];
+    await ask(turns([const UserSaid('Hi')]));
+    expect(seen.single, {
+      'authorization': 'Bearer the-access-token',
+      'OpenAI-Beta': 'responses_websockets=2026-02-06',
+    });
+    expect(JsonObject.of(frames.single).raw('model'), 'gpt-6.1-sol');
+  });
+}

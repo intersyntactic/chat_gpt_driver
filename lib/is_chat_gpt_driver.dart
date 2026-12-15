@@ -5,6 +5,7 @@ library;
 
 export 'src/chat_gpt_driver.dart' show ChatGptDriver;
 export 'src/chat_gpt_plans.dart' show ChatGptPlans;
+export 'src/plan_socket.dart' show ConnectsSocket, connectDirectly;
 export 'src/credential.dart' show ChatGptSignIn, Credential;
 export 'src/logbook_model_calls.dart'
     show

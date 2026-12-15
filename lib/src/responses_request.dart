@@ -87,17 +87,8 @@ import 'prompt_cache_key.dart';
       ...switch (turn) {
         UserSaid(:final text) => [_message(_Role.user, text)],
         AgentSaid(:final text) => [_message(_Role.assistant, text)],
-        AgentCalledTools(:final text, :final calls, :final continuation) => [
-          ...?_continued(continuation?.text),
-          if (text.isNotEmpty) _message(_Role.assistant, text),
-          for (final call in calls)
-            JsonObject.of({
-              'type': 'function_call',
-              'call_id': call.id.value,
-              'name': call.name.asSent,
-              'arguments': call.input.text,
-            }),
-        ],
+        AgentCalledTools(:final text, :final calls, :final continuation) =>
+          _calledTools(text, calls, continuation),
         ToolAnswered(:final callId, :final result) => [
           JsonObject.of({
             'type': 'function_call_output',
@@ -158,6 +149,33 @@ String namedToolsNote(List<OfferedTool> namedTools) =>
     'These tools exist but are not defined yet, so they cannot be called '
     'until they are defined later in this conversation: '
     '${[for (final t in namedTools) t.name.value].join(', ')}.';
+
+/// [reply] as the input items the next request carries it as, once the
+/// caller has turned it into a turn: a [FinishedReply] as [AgentSaid], a
+/// [ProposedToolCalls] as [AgentCalledTools]. Null for a [CutOffReply],
+/// which no request is known to carry back as it came.
+List<JsonObject>? replyItems(ModelReply reply) => switch (reply) {
+  FinishedReply(:final text) => [_message(_Role.assistant, text)],
+  ProposedToolCalls(:final text, :final calls, :final continuation) =>
+    _calledTools(text, calls, continuation),
+  CutOffReply() => null,
+};
+
+List<JsonObject> _calledTools(
+  String text,
+  List<ToolCall> calls,
+  ProviderContinuation? continuation,
+) => [
+  ...?_continued(continuation?.text),
+  if (text.isNotEmpty) _message(_Role.assistant, text),
+  for (final call in calls)
+    JsonObject.of({
+      'type': 'function_call',
+      'call_id': call.id.value,
+      'name': call.name.asSent,
+      'arguments': call.input.text,
+    }),
+];
 
 /// Who says a message in the input, its name the wire spelling.
 enum _Role { user, assistant, developer }
