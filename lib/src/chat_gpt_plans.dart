@@ -8,38 +8,147 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'direct_http_client.dart';
 import 'loose_fields.dart';
+import 'plan_socket.dart';
 import 'plan_usage_headers.dart';
 import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
 import 'sign_in_file.dart';
 
-/// Asks the model through ChatGPT plans: one streamed POST to the Responses
-/// API per call, signed in as the sign-in the call names. Whoever handed it
-/// the call, the socket or the logbook, it knows nothing of.
+/// Asks the model through ChatGPT plans, signed in as the sign-in the call
+/// names: over a WebSocket kept per conversation ([PlanSocket]), so a later
+/// turn can reuse the cache, or one streamed POST when no socket is free or
+/// none opens. Whoever handed it the call, the socket or the logbook, it
+/// knows nothing of.
 ///
 /// `request` is a `{tools, turns}` request, from which the body's `input` is
-/// built, tools and all, or a JSON array that is the `input` itself, sent
-/// as its exact bytes ([responsesBody]). The rest of the body is written
+/// built, tools and all, or a JSON array that is the `input` itself
+/// ([responsesBody]), its exact bytes only in a POST: a socket re-encodes
+/// the body, and a continuation sends only the items added since. The rest of the body is written
 /// here, so the model called is only ever the one decided. A reply that
 /// calls tools is a [ProposedToolCalls]: nothing here runs a tool.
 final class ChatGptPlans {
   /// Asks as the sign-ins in [signIns] at [endpoint], the Responses API by
   /// default, always reached directly, never through a proxy. [limit] is
   /// how long one call may run. [log] gets a failed call's status,
-  /// unreadable events and each whole call's reasoning tokens: for whoever
-  /// runs the driver, not the record. Never a token.
+  /// unreadable events, how each call went and each whole call's reasoning
+  /// tokens: for whoever runs the driver, not the record. Never a token.
+  /// Sockets go to [endpoint] as `wss` (`ws` for `http`), opened by
+  /// [connectSocket], and close once idle for [socketIdle] or 55 minutes
+  /// after opening; with [sockets] false every call is a POST.
   ChatGptPlans(
     Map<ModelSignInName, SignInFile> signIns, {
     Uri? endpoint,
     this.limit = const Duration(minutes: 10),
     void Function(String line)? log,
+    this._sockets = true,
+    this._connectSocket = connectDirectly,
+    this._socketIdle = const Duration(minutes: 10),
   }) : _signIns = Map.unmodifiable(signIns),
        _endpoint = endpoint ?? Uri.parse('https://api.openai.com/v1/responses'),
        _log = log ?? _silent;
 
   final Map<ModelSignInName, SignInFile> _signIns;
   final Uri _endpoint;
+  final bool _sockets;
+  final ConnectsSocket _connectSocket;
+  final Duration _socketIdle;
+
+  /// How long after opening a socket is closed: OpenAI ends a connection at
+  /// 60 minutes.
+  static const _socketLife = Duration(minutes: 55);
+
+  /// Each conversation's socket while no call holds it, by the sign-in it
+  /// was opened as. A call takes its socket out and puts it back once the
+  /// reply is covered, so no socket in here is mid-call. Each waits with
+  /// the timer that closes it when no call takes it in time.
+  final _free =
+      <
+        (ModelSignInName, PromptCacheKey),
+        ({PlanSocket socket, Timer closes})
+      >{};
+
+  /// The conversations whose socket a call holds or is opening: a second
+  /// call for one of them goes over HTTP.
+  final _claimed = <(ModelSignInName, PromptCacheKey)>{};
+
+  /// The sockets calls hold, so [close] reaches them too.
+  final _held = <PlanSocket>{};
+
+  var _shut = false;
+
+  /// Closes every socket, held or free; none is kept after.
+  void close() {
+    _shut = true;
+    for (final (:socket, :closes) in _free.values) {
+      closes.cancel();
+      socket.close();
+    }
+    for (final socket in _held) {
+      socket.close();
+    }
+    _free.clear();
+    _held.clear();
+  }
+
+  /// Takes [key]'s socket as [signIn] for one call, opening one if there is
+  /// none; null when another call holds it or none opens, and the call goes
+  /// as a POST. The claim is made before any await, so two calls cannot
+  /// take one socket. Every socket taken goes to [_putBack].
+  Future<PlanSocket?> _take(
+    ModelSignInName signIn,
+    PromptCacheKey key,
+    AccessToken token,
+    String call,
+  ) async {
+    if (!_sockets || _shut) return null;
+    final slot = (signIn, key);
+    if (!_claimed.add(slot)) {
+      _log('$call: its socket is mid-call, so over HTTP');
+      return null;
+    }
+    if (_free.remove(slot) case (:final socket, :final closes)) {
+      closes.cancel();
+      _held.add(socket);
+      return socket;
+    }
+    final opened = await PlanSocket.open(
+      _endpoint.replace(scheme: _endpoint.isScheme('http') ? 'ws' : 'wss'),
+      token.value,
+      _connectSocket,
+    );
+    if (opened == null || _shut) {
+      opened?.close();
+      _claimed.remove(slot);
+      _log('$call: no socket opened, so over HTTP');
+      return null;
+    }
+    _held.add(opened);
+    return opened;
+  }
+
+  /// Ends [socket]'s call: back in the pool for [signIn] and [key] when
+  /// [reusable] (its last event read), closed otherwise.
+  void _putBack(
+    ModelSignInName signIn,
+    PromptCacheKey key,
+    PlanSocket socket, {
+    required bool reusable,
+  }) {
+    final slot = (signIn, key);
+    _claimed.remove(slot);
+    _held.remove(socket);
+    final lifeLeft = _socketLife - DateTime.now().difference(socket.opened);
+    if (!reusable || _shut || socket.closed || lifeLeft <= Duration.zero) {
+      socket.close();
+      return;
+    }
+    final closes = Timer(lifeLeft < _socketIdle ? lifeLeft : _socketIdle, () {
+      if (identical(_free[slot]?.socket, socket)) _free.remove(slot);
+      socket.close();
+    });
+    _free[slot] = (socket: socket, closes: closes);
+  }
 
   /// How long one call may run before it is abandoned.
   final Duration limit;
@@ -52,9 +161,10 @@ final class ChatGptPlans {
   /// [effort] (none sent when null; a `{tools, turns}` call only). [report]
   /// gets each piece of the reply as it streams.
   ///
-  /// Everything up to the POST is [NothingRan]: no request has left. From
-  /// the POST on, a failure is [StoppedPartway], whatever the status: the
-  /// conversation has reached OpenAI, and the plan's allowance may be spent.
+  /// Everything before the send, over a socket or as a POST, is
+  /// [NothingRan]: no request has left. From the send on, a failure is
+  /// [StoppedPartway], whatever the status: the conversation may have
+  /// reached OpenAI, and the plan's allowance may be spent.
   Future<Outcome<ModelReply>> ask(
     ModelSignInName signIn,
     ModelName model,
@@ -81,6 +191,12 @@ final class ChatGptPlans {
       _log('$signIn $model: before sending: ${e.runtimeType}');
       return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
     }
+    final call = '$signIn $model';
+    final started = Stopwatch()..start();
+    final taken = await _take(signIn, built.key, token, call);
+    // Closed while no call held it, or while opening: nothing is sent on it.
+    final socket = taken != null && !taken.closed ? taken : null;
+    var reusable = false;
     final http = directHttpClient();
     // Looked up beside the call on a client of its own, so the call's close
     // cannot cut it off; it never throws an Exception. It is awaited only
@@ -88,14 +204,24 @@ final class ChatGptPlans {
     // a reply already in hand into a timeout; it bounds itself.
     final contextWindow = _contextWindow(signIn, model, token);
     try {
-      final finish = await _call(
-        http,
-        token,
-        built,
-        report,
-        '$signIn $model',
-      ).timeout(limit);
-      return await finish(contextWindow);
+      final (:read, :sent) = switch (socket) {
+        null => (read: _overHttp(http, token, built, report, call), sent: null),
+        final socket => _overSocket(socket, built.body, report, call),
+      };
+      final (:finish, :id) = await read.timeout(limit - started.elapsed);
+      final outcome = await finish(contextWindow);
+      if ((socket, sent, id, outcome) case (
+        final socket?,
+        final sent?,
+        final id?,
+        Ran(:final output),
+      )) {
+        if (replyItems(output) case final items?) {
+          socket.covers(sent, id, items);
+        }
+      }
+      reusable = true;
+      return outcome;
     } on TimeoutException {
       return StoppedPartway(
         why: 'timed out after ${limit.inSeconds}s',
@@ -123,6 +249,11 @@ final class ChatGptPlans {
       );
     } finally {
       http.close(force: true);
+      // A socket whose call ended before its last event holds a reply no
+      // one reads, so it is closed rather than put back.
+      if (taken != null) {
+        _putBack(signIn, built.key, taken, reusable: reusable);
+      }
     }
   }
 
@@ -210,7 +341,7 @@ final class ChatGptPlans {
   /// Sends the call and reads the stream to its end: what finishes the
   /// outcome. Only a whole reply's usage carries the plan's context window,
   /// so only that finisher waits for it; a failure finishes at once.
-  Future<_FinishesOutcome> _call(
+  Future<_Read> _overHttp(
     HttpClient http,
     AccessToken token,
     ({String body, PromptCacheKey key}) built,
@@ -229,9 +360,42 @@ final class ChatGptPlans {
       final text = await utf8.decoder.bind(response).join();
       _log('$call: HTTP ${response.statusCode}: ${_clip(text)}');
       final why = 'chatgpt: HTTP ${response.statusCode}${_errorOf(text)}';
-      return _failed(StoppedPartway(why: why, done: null));
+      return (finish: _failed(StoppedPartway(why: why, done: null)), id: null);
     }
-    final plan = planUsageOf(_singleHeaders(response.headers));
+    return _read(
+      sseData(utf8.decoder.bind(response)),
+      planUsageOf(_singleHeaders(response.headers)),
+      report,
+      call,
+    );
+  }
+
+  /// Sends [body] on [socket]: as a continuation when the socket holds the
+  /// start of its input.
+  ({Future<_Read> read, SentRequest sent}) _overSocket(
+    PlanSocket socket,
+    String body,
+    void Function(ReplyArriving piece) report,
+    String call,
+  ) {
+    final (:events, :sent) = socket.send(JsonObject.decode(body));
+    _log(
+      socket.continued
+          ? '$call: over its socket, continuing'
+          : '$call: over a socket, whole',
+    );
+    return (read: _read(events, null, report, call), sent: sent);
+  }
+
+  /// Reads a call's [events] to its end: what finishes the outcome, and the
+  /// response's id when it was whole. [plan] is the plan usage reported
+  /// beside the events, if any.
+  Future<_Read> _read(
+    Stream<JsonObject?> events,
+    PlanUsage? plan,
+    void Function(ReplyArriving piece) report,
+    String call,
+  ) async {
     final done = <int, OutputItem>{};
     final arrived = StringBuffer();
     // With `store: false` a response can list no output: then the done
@@ -243,43 +407,66 @@ final class ChatGptPlans {
       return [for (final k in keys) done[k]!];
     }
 
-    await for (final data in sseData(utf8.decoder.bind(response))) {
+    await for (final data in events) {
       switch (ResponsesEvent.parse(data)) {
         case TextArriving(:final text):
           arrived.write(text);
           report(ReplyArriving(text));
         case ItemDone(:final index, :final item):
           done[index] = item;
-        case Completed(:final output, :final spent):
+        case Completed(:final output, :final spent, :final id):
           _logReasoning(call, spent);
           final items = itemsOf(output);
-          return (Future<int?> window) async =>
-              _reply(items, _usage(spent, await window), plan, call);
+          return (
+            finish: (Future<int?> window) async =>
+                _reply(items, _usage(spent, await window), plan, call),
+            id: id,
+          );
         case CutOff(:final output, :final spent, :final reason):
           _log('$call: cut off: $reason');
           _logReasoning(call, spent);
           // Calls in a cut-off reply may be partial, so only its text counts.
           final text = _textOf(itemsOf(output));
-          return (Future<int?> window) async => Ran(
-            CutOffReply(
-              text: text,
-              usage: _usage(spent, await window),
-              planUsage: plan,
+          return (
+            finish: (Future<int?> window) async => Ran(
+              CutOffReply(
+                text: text,
+                usage: _usage(spent, await window),
+                planUsage: plan,
+              ),
             ),
+            id: null,
           );
         case Stopped(:final why):
-          return _failed(StoppedPartway(why: 'chatgpt: $why', done: null));
+          return (
+            finish: _failed(StoppedPartway(why: 'chatgpt: $why', done: null)),
+            id: null,
+          );
+        case ContinuationLost():
+          // A socket resends these whole before they reach here.
+          return (
+            finish: _failed(
+              const StoppedPartway(
+                why: 'chatgpt: the previous response was not found',
+                done: null,
+              ),
+            ),
+            id: null,
+          );
         case Unreadable():
           _log('$call: unreadable event: ${_clip('$data')}');
         case Other():
           break;
       }
     }
-    return _failed(
-      const StoppedPartway(
-        why: 'chatgpt: the stream ended before the reply was whole',
-        done: null,
+    return (
+      finish: _failed(
+        const StoppedPartway(
+          why: 'chatgpt: the stream ended before the reply was whole',
+          done: null,
+        ),
       ),
+      id: null,
     );
   }
 
@@ -392,3 +579,6 @@ final class ChatGptPlans {
 typedef _FinishesOutcome = Future<Outcome<ModelReply>> Function(
   Future<int?> contextWindow,
 );
+
+/// What finishes a call's outcome, and its response's id when it was whole.
+typedef _Read = ({_FinishesOutcome finish, String? id});

@@ -27,6 +27,17 @@ Stream<JsonObject?> sseData(Stream<String> chunks) async* {
   }
 }
 
+/// The error codes the driver acts on; any other is only reported.
+enum _ErrorCode {
+  previousResponseNotFound('previous_response_not_found');
+
+  const _ErrorCode(this.wireName);
+  final String wireName;
+
+  static _ErrorCode? parse(String? wireName) =>
+      {for (final c in values) c.wireName: c}[wireName];
+}
+
 /// The kinds of stream event the driver reads; every other kind is [Other].
 enum _EventKind {
   textDelta('response.output_text.delta'),
@@ -68,6 +79,7 @@ sealed class ResponsesEvent {
       _EventKind.completed when json.has('response') => Completed(
         _output(response),
         _spent(response),
+        response?.stringLoosely('id'),
       ),
       _EventKind.completed => const Other(),
       _EventKind.incomplete => CutOff(
@@ -84,9 +96,15 @@ sealed class ResponsesEvent {
         ),
         _ => const Stopped('failed'),
       },
-      _EventKind.error => Stopped(
-        _error(json.has('error') ? json.objectLoosely('error') : json),
-      ),
+      _EventKind.error => switch (json.has('error')
+          ? json.objectLoosely('error')
+          : json) {
+        final error?
+            when _ErrorCode.parse(error.stringLoosely('code')) ==
+                _ErrorCode.previousResponseNotFound =>
+          const ContinuationLost(),
+        final error => Stopped(_error(error)),
+      },
       null => const Other(),
     };
   }
@@ -272,9 +290,13 @@ typedef Spent = ({
 /// The reply is whole. [output] is its items, or null when the response
 /// listed none.
 final class Completed extends ResponsesEvent {
-  const Completed(this.output, this.spent);
+  const Completed(this.output, this.spent, this.id);
   final List<OutputItem>? output;
   final Spent? spent;
+
+  /// The response's id, which a later request on the same socket can
+  /// continue from; null when it came without one.
+  final String? id;
 }
 
 /// The reply stopped before the model was done, because [reason] (such as
@@ -290,6 +312,12 @@ final class CutOff extends ResponsesEvent {
 final class Stopped extends ResponsesEvent {
   const Stopped(this.why);
   final String why;
+}
+
+/// A continuation's `previous_response_id` is no longer held by the
+/// server, so nothing ran; the request can be sent again whole.
+final class ContinuationLost extends ResponsesEvent {
+  const ContinuationLost();
 }
 
 /// A payload that is not a JSON object.

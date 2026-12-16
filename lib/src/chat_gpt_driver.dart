@@ -96,6 +96,7 @@ final class ChatGptDriver {
   }
 
   Future<void> close() async {
+    _plans.close();
     await _server.close();
     if (_socket.existsSync()) _socket.deleteSync();
   }

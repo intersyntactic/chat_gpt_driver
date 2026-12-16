@@ -12,12 +12,12 @@ import 'prompt_cache_key.dart';
 /// - a `{tools, turns}` [ModelRequest], from which `input` is built, tools
 ///   and all, the same bytes for the same request every time, since a replay
 ///   is matched byte for byte;
-/// - a JSON array, the Responses `input` itself, spliced in as its own
-///   bytes, as every request was before tools.
+/// - a JSON array, the Responses `input` itself, spliced into the body as
+///   its own bytes; a POST sends those bytes, a socket re-encodes them.
 ///
 /// A request that is neither is a [FormatException] saying why. [effort],
 /// when given, goes in a `{tools, turns}` body only: an input array's body
-/// stays as the bytes the airlock approved. [key] is the conversation's
+/// holds nothing beyond what the airlock approved. [key] is the conversation's
 /// [PromptCacheKey], in the body as `prompt_cache_key` and for the caller
 /// to send as the `session-id` header.
 ({String body, PromptCacheKey key}) responsesBody(
@@ -87,17 +87,8 @@ import 'prompt_cache_key.dart';
       ...switch (turn) {
         UserSaid(:final text) => [_message(_Role.user, text)],
         AgentSaid(:final text) => [_message(_Role.assistant, text)],
-        AgentCalledTools(:final text, :final calls, :final continuation) => [
-          ...?_continued(continuation?.text),
-          if (text.isNotEmpty) _message(_Role.assistant, text),
-          for (final call in calls)
-            JsonObject.of({
-              'type': 'function_call',
-              'call_id': call.id.value,
-              'name': call.name.asSent,
-              'arguments': call.input.text,
-            }),
-        ],
+        AgentCalledTools(:final text, :final calls, :final continuation) =>
+          _calledTools(text, calls, continuation),
         ToolAnswered(:final callId, :final result) => [
           JsonObject.of({
             'type': 'function_call_output',
@@ -158,6 +149,33 @@ String namedToolsNote(List<OfferedTool> namedTools) =>
     'These tools exist but are not defined yet, so they cannot be called '
     'until they are defined later in this conversation: '
     '${[for (final t in namedTools) t.name.value].join(', ')}.';
+
+/// [reply] as the input items the next request carries it as, once the
+/// caller has turned it into a turn: a [FinishedReply] as [AgentSaid], a
+/// [ProposedToolCalls] as [AgentCalledTools]. Null for a [CutOffReply],
+/// which no request is known to carry back as it came.
+List<JsonObject>? replyItems(ModelReply reply) => switch (reply) {
+  FinishedReply(:final text) => [_message(_Role.assistant, text)],
+  ProposedToolCalls(:final text, :final calls, :final continuation) =>
+    _calledTools(text, calls, continuation),
+  CutOffReply() => null,
+};
+
+List<JsonObject> _calledTools(
+  String text,
+  List<ToolCall> calls,
+  ProviderContinuation? continuation,
+) => [
+  ...?_continued(continuation?.text),
+  if (text.isNotEmpty) _message(_Role.assistant, text),
+  for (final call in calls)
+    JsonObject.of({
+      'type': 'function_call',
+      'call_id': call.id.value,
+      'name': call.name.asSent,
+      'arguments': call.input.text,
+    }),
+];
 
 /// Who says a message in the input, its name the wire spelling.
 enum _Role { user, assistant, developer }

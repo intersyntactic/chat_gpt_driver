@@ -67,6 +67,12 @@ void main() {
         await request.response.close();
         return;
       }
+      // This fake speaks HTTP only, so the driver falls back from a socket.
+      if (WebSocketTransformer.isUpgradeRequest(request)) {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+        return;
+      }
       final body = <int>[];
       await request.forEach(body.addAll);
       final headers = <String, String>{};
@@ -399,7 +405,9 @@ void main() {
     answer = (200, sse([completed('OK', usage)]));
     await callOverSocket(logging, cam, gpt, '', hi);
     expect(logged, [
+      'cam-chatgpt gpt-6.1-sol: no socket opened, so over HTTP',
       'cam-chatgpt gpt-6.1-sol: reasoned 5 of 7 output tokens',
+      'cam-chatgpt gpt-6.1-sol: no socket opened, so over HTTP',
       'cam-chatgpt gpt-6.1-sol: 7 output tokens, reasoning not reported',
     ]);
   });
