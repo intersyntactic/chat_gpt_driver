@@ -8,20 +8,20 @@ import 'package:crypto/crypto.dart';
 import 'direct_http_client.dart';
 import 'responses_event.dart';
 
-/// Opens a WebSocket to [url] with [headers]. The default,
-/// [connectDirectly], never goes through a proxy.
+/// Opens a WebSocket to [url] with [headers], its handshake made on
+/// [client]. The default, [connectDirectly], is a plain connect.
 typedef ConnectsSocket = Future<WebSocket> Function(
   Uri url,
   Map<String, Object> headers,
+  HttpClient client,
 );
 
-/// A WebSocket to [url], straight to its host, as [directHttpClient] is.
-Future<WebSocket> connectDirectly(Uri url, Map<String, Object> headers) =>
-    WebSocket.connect(
-      '$url',
-      headers: headers,
-      customClient: directHttpClient(),
-    );
+/// A WebSocket to [url], its handshake made on [client].
+Future<WebSocket> connectDirectly(
+  Uri url,
+  Map<String, Object> headers,
+  HttpClient client,
+) => WebSocket.connect('$url', headers: headers, customClient: client);
 
 /// The socket closed before the reply was whole.
 final class PlanSocketLost implements IOException {
@@ -49,13 +49,15 @@ final class PlanSocketLost implements IOException {
 /// connection that died while idle is closed, and seen as closed, before
 /// anyone sends on it.
 final class PlanSocket {
-  PlanSocket._(this._socket)
-    : _opened = DateTime.now(),
-      _lastUsed = DateTime.now() {
+  PlanSocket._(this._socket) : opened = DateTime.now() {
     _listen(_socket);
   }
 
-  /// A socket to [url], or null when one cannot be opened.
+  /// A socket to [url], or null when one cannot be opened within [limit].
+  /// The handshake goes straight to the host ([directHttpClient]), on a
+  /// client of its own that is closed once the handshake ends: an upgraded
+  /// socket no longer needs it, and closing it cuts a handshake that ran
+  /// out of time.
   static Future<PlanSocket?> open(
     Uri url,
     String bearer,
@@ -67,19 +69,28 @@ final class PlanSocket {
       'authorization': 'Bearer $bearer',
       'OpenAI-Beta': 'responses_websockets=2026-02-06',
     };
+    final client = directHttpClient();
+    final connecting = connect(url, headers, client);
     try {
-      final socket = await connect(url, headers).timeout(limit);
+      final socket = await connecting.timeout(limit);
       // A pong not back within the interval closes the socket.
       socket.pingInterval = pingEvery;
       return PlanSocket._(socket);
     } on Exception {
+      // A handshake that ends after all the time it had is closed unused.
+      unawaited(
+        connecting.then((late) => late.close(), onError: (Object _) {}),
+      );
       return null;
+    } finally {
+      client.close(force: true);
     }
   }
 
   final WebSocket _socket;
-  final DateTime _opened;
-  DateTime _lastUsed;
+
+  /// When the socket opened: OpenAI ends a connection at 60 minutes.
+  final DateTime opened;
 
   /// The request in flight: its events, and the frame to resend it whole.
   StreamController<JsonObject?>? _current;
@@ -92,12 +103,6 @@ final class PlanSocket {
   ({String id, int items, Digest fingerprint})? _covered;
 
   bool get closed => _closed;
-
-  /// Whether the socket is too old or idle to use: OpenAI ends a
-  /// connection at 60 minutes.
-  bool staleAt(DateTime now) =>
-      now.difference(_opened) > const Duration(minutes: 55) ||
-      now.difference(_lastUsed) > const Duration(minutes: 10);
 
   /// Sends [body], a whole Responses body, and streams its events: as a
   /// continuation when the socket holds the start of its input. The caller
@@ -163,7 +168,6 @@ final class PlanSocket {
   void _listen(WebSocket socket) {
     socket.listen(
       (data) {
-        _lastUsed = DateTime.now();
         final current = _current;
         if (current == null) return;
         final event = data is String ? _decode(data) : null;

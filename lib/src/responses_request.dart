@@ -12,12 +12,12 @@ import 'prompt_cache_key.dart';
 /// - a `{tools, turns}` [ModelRequest], from which `input` is built, tools
 ///   and all, the same bytes for the same request every time, since a replay
 ///   is matched byte for byte;
-/// - a JSON array, the Responses `input` itself, spliced in as its own
-///   bytes, as every request was before tools.
+/// - a JSON array, the Responses `input` itself, spliced into the body as
+///   its own bytes; a POST sends those bytes, a socket re-encodes them.
 ///
 /// A request that is neither is a [FormatException] saying why. [effort],
 /// when given, goes in a `{tools, turns}` body only: an input array's body
-/// stays as the bytes the airlock approved. [key] is the conversation's
+/// holds nothing beyond what the airlock approved. [key] is the conversation's
 /// [PromptCacheKey], in the body as `prompt_cache_key` and for the caller
 /// to send as the `session-id` header.
 ({String body, PromptCacheKey key}) responsesBody(

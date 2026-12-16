@@ -22,8 +22,9 @@ import 'sign_in_file.dart';
 /// knows nothing of.
 ///
 /// `request` is a `{tools, turns}` request, from which the body's `input` is
-/// built, tools and all, or a JSON array that is the `input` itself, sent
-/// as its exact bytes ([responsesBody]). The rest of the body is written
+/// built, tools and all, or a JSON array that is the `input` itself
+/// ([responsesBody]), its exact bytes only in a POST: a socket re-encodes
+/// the body, and a continuation sends only the items added since. The rest of the body is written
 /// here, so the model called is only ever the one decided. A reply that
 /// calls tools is a [ProposedToolCalls]: nothing here runs a tool.
 final class ChatGptPlans {
@@ -33,7 +34,8 @@ final class ChatGptPlans {
   /// unreadable events, how each call went and each whole call's reasoning
   /// tokens: for whoever runs the driver, not the record. Never a token.
   /// Sockets go to [endpoint] as `wss` (`ws` for `http`), opened by
-  /// [connectSocket]; with [sockets] false every call is a POST.
+  /// [connectSocket], and close once idle for [socketIdle] or 55 minutes
+  /// after opening; with [sockets] false every call is a POST.
   ChatGptPlans(
     Map<ModelSignInName, SignInFile> signIns, {
     Uri? endpoint,
@@ -41,6 +43,7 @@ final class ChatGptPlans {
     void Function(String line)? log,
     this._sockets = true,
     this._connectSocket = connectDirectly,
+    this._socketIdle = const Duration(minutes: 10),
   }) : _signIns = Map.unmodifiable(signIns),
        _endpoint = endpoint ?? Uri.parse('https://api.openai.com/v1/responses'),
        _log = log ?? _silent;
@@ -49,11 +52,21 @@ final class ChatGptPlans {
   final Uri _endpoint;
   final bool _sockets;
   final ConnectsSocket _connectSocket;
+  final Duration _socketIdle;
+
+  /// How long after opening a socket is closed: OpenAI ends a connection at
+  /// 60 minutes.
+  static const _socketLife = Duration(minutes: 55);
 
   /// Each conversation's socket while no call holds it, by the sign-in it
   /// was opened as. A call takes its socket out and puts it back once the
-  /// reply is covered, so no socket in here is mid-call.
-  final _free = <(ModelSignInName, PromptCacheKey), PlanSocket>{};
+  /// reply is covered, so no socket in here is mid-call. Each waits with
+  /// the timer that closes it when no call takes it in time.
+  final _free =
+      <
+        (ModelSignInName, PromptCacheKey),
+        ({PlanSocket socket, Timer closes})
+      >{};
 
   /// The conversations whose socket a call holds or is opening: a second
   /// call for one of them goes over HTTP.
@@ -67,7 +80,11 @@ final class ChatGptPlans {
   /// Closes every socket, held or free; none is kept after.
   void close() {
     _shut = true;
-    for (final socket in [..._free.values, ..._held]) {
+    for (final (:socket, :closes) in _free.values) {
+      closes.cancel();
+      socket.close();
+    }
+    for (final socket in _held) {
       socket.close();
     }
     _free.clear();
@@ -90,12 +107,8 @@ final class ChatGptPlans {
       _log('$call: its socket is mid-call, so over HTTP');
       return null;
     }
-    final now = DateTime.now();
-    _free.removeWhere((_, socket) {
-      if (socket.staleAt(now)) socket.close();
-      return socket.closed;
-    });
-    if (_free.remove(slot) case final socket?) {
+    if (_free.remove(slot) case (:final socket, :final closes)) {
+      closes.cancel();
       _held.add(socket);
       return socket;
     }
@@ -125,11 +138,16 @@ final class ChatGptPlans {
     final slot = (signIn, key);
     _claimed.remove(slot);
     _held.remove(socket);
-    if (reusable && !_shut && !socket.closed) {
-      _free[slot] = socket;
-    } else {
+    final lifeLeft = _socketLife - DateTime.now().difference(socket.opened);
+    if (!reusable || _shut || socket.closed || lifeLeft <= Duration.zero) {
       socket.close();
+      return;
     }
+    final closes = Timer(lifeLeft < _socketIdle ? lifeLeft : _socketIdle, () {
+      if (identical(_free[slot]?.socket, socket)) _free.remove(slot);
+      socket.close();
+    });
+    _free[slot] = (socket: socket, closes: closes);
   }
 
   /// How long one call may run before it is abandoned.
@@ -143,9 +161,10 @@ final class ChatGptPlans {
   /// [effort] (none sent when null; a `{tools, turns}` call only). [report]
   /// gets each piece of the reply as it streams.
   ///
-  /// Everything up to the POST is [NothingRan]: no request has left. From
-  /// the POST on, a failure is [StoppedPartway], whatever the status: the
-  /// conversation has reached OpenAI, and the plan's allowance may be spent.
+  /// Everything before the send, over a socket or as a POST, is
+  /// [NothingRan]: no request has left. From the send on, a failure is
+  /// [StoppedPartway], whatever the status: the conversation may have
+  /// reached OpenAI, and the plan's allowance may be spent.
   Future<Outcome<ModelReply>> ask(
     ModelSignInName signIn,
     ModelName model,
@@ -173,6 +192,7 @@ final class ChatGptPlans {
       return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
     }
     final call = '$signIn $model';
+    final started = Stopwatch()..start();
     final taken = await _take(signIn, built.key, token, call);
     // Closed while no call held it, or while opening: nothing is sent on it.
     final socket = taken != null && !taken.closed ? taken : null;
@@ -188,7 +208,7 @@ final class ChatGptPlans {
         null => (read: _overHttp(http, token, built, report, call), sent: null),
         final socket => _overSocket(socket, built.body, report, call),
       };
-      final (:finish, :id) = await read.timeout(limit);
+      final (:finish, :id) = await read.timeout(limit - started.elapsed);
       final outcome = await finish(contextWindow);
       if ((socket, sent, id, outcome) case (
         final socket?,

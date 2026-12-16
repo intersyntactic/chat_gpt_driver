@@ -8,6 +8,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:test/test.dart';
 
+import 'package:is_chat_gpt_driver/src/plan_socket.dart' show PlanSocket;
 import 'package:is_chat_gpt_driver/src/responses_request.dart' show toolOutput;
 
 import 'token_reply_for_tests.dart';
@@ -23,6 +24,7 @@ void main() {
   final frames = <Map<String, Object?>>[];
   var posts = 0;
   var upgrades = 0;
+  var closedByDriver = 0;
   final logged = <String>[];
   late Answers answers;
   // Holds the context-window lookup open, which keeps a call between its
@@ -50,6 +52,7 @@ void main() {
     frames.clear();
     posts = 0;
     upgrades = 0;
+    closedByDriver = 0;
     modelsHeld = null;
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -83,7 +86,7 @@ void main() {
           }
           socket.add(jsonEncode(event));
         }
-      });
+      }, onDone: () => closedByDriver++);
     });
     dir = await Directory.systemTemp.createTemp('sockets');
     logged.clear();
@@ -344,6 +347,59 @@ void main() {
     expect(posts, 1);
   });
 
+  Future<void> until(bool Function() done) async {
+    while (!done()) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  test('a socket no call takes within its idle time is closed, and the next '
+      'call opens a new one', () async {
+    plans.close();
+    plans = ChatGptPlans(
+      {
+        cam: SignInFile(
+          File('${dir.path}/cam-chatgpt'),
+          signInFor(access: 'the-access-token', now: DateTime.now()),
+          refresh: (_) => fail('refreshed'),
+        ),
+      },
+      endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'),
+      socketIdle: const Duration(milliseconds: 50),
+    );
+    answers = (n) => [
+      completed('resp_${n + 1}', [said('Hello')]),
+    ];
+    await ask(turns([const UserSaid('Hi')]));
+    await until(() => closedByDriver == 1);
+    await ask(
+      turns([
+        const UserSaid('Hi'),
+        const AgentSaid('Hello'),
+        const UserSaid('And?'),
+      ]),
+    );
+    expect(upgrades, 2);
+    expect(frames.last.containsKey('previous_response_id'), isFalse);
+  });
+
+  test('a handshake that finishes after the open gave up is closed', () async {
+    final url = Uri.parse('ws://127.0.0.1:${server.port}/v1/responses');
+    final opened = await PlanSocket.open(url, 'the-access-token', (
+      url,
+      headers,
+      client,
+    ) async {
+      // Handshake on a client the open does not close, then answer late.
+      final late = await connectDirectly(url, headers, HttpClient());
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      return late;
+    }, limit: const Duration(milliseconds: 20));
+    expect(opened, isNull);
+    await until(() => closedByDriver == 1);
+    expect(upgrades, 1);
+  });
+
   test('a server that will not upgrade is asked by POST', () async {
     await server.close(force: true);
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -387,10 +443,11 @@ void main() {
         ),
       },
       endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'),
-      connectSocket: (url, headers) {
+      connectSocket: (url, headers, client) {
         seen.add(headers);
         expect(url.scheme, 'ws');
-        return connectDirectly(url, headers)..then(opened.add, onError: (_) {});
+        return connectDirectly(url, headers, client)
+          ..then(opened.add, onError: (_) {});
       },
     );
     answers = (_) => [
