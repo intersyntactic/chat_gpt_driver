@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -13,7 +14,7 @@ import 'package:test/test.dart';
 import 'start_driver.dart';
 import 'token_reply_for_tests.dart';
 
-final cam = ModelSignInName.parse('cam-chatgpt')!;
+final cam = Account.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
 
 /// A version 8 UUID, the form of a prompt cache key.
@@ -33,7 +34,7 @@ final hiRequest = ModelRequest(
 void main() {
   late HttpServer server;
   late Directory dir;
-  late Map<ModelSignInName, CredentialFile> credentials;
+  late Map<Account, CredentialFile> credentials;
   late Uri endpoint;
   late File socket;
   final seen = <Seen>[];
@@ -128,7 +129,7 @@ void main() {
   /// Asks over the socket as [account] for [model], cam for gpt by default.
   Future<(Outcome<ModelOutput>, List<String>)> ask(
     String request, {
-    ModelSignInName? account,
+    Account? account,
     ModelName? model,
     String systemPrompt = 'You are Cam.',
   }) async {
@@ -354,7 +355,7 @@ void main() {
     final lines = (await rawCall(
       socket,
       jsonEncode({
-        'signIn': 'cam-chatgpt',
+        'account': 'cam-chatgpt',
         'model': 'gpt-6.1-sol',
         'systemPrompt': '',
         'request': hiRequest,
@@ -624,7 +625,7 @@ void main() {
   test('refuses an account it holds no credential for', () async {
     final (out, _) = await ask(
       hiRequest,
-      account: ModelSignInName.parse('someone-else'),
+      account: Account.parse('someone-else'),
     );
     expect((out as NothingRan).why, 'no credential for someone-else');
   });
@@ -1094,7 +1095,7 @@ void main() {
       expect(
         await rawCall(socket, '{}'),
         '{"kind":"finished","outcome":{"kind":"nothingRan",'
-        '"why":"not a call: `signIn` is not a model sign-in"}}',
+        '"why":"not a call: `account` is not an account"}}',
       );
       expect(seen, isEmpty);
     });
@@ -1103,7 +1104,7 @@ void main() {
       expect(
         await rawCall(
           socket,
-          '{"signIn":"cam","model":"m","systemPrompt":"","request":"x",'
+          '{"account":"cam","model":"m","systemPrompt":"","request":"x",'
           '"extra":1}',
         ),
         contains('not a call: '),
@@ -1115,9 +1116,9 @@ void main() {
       expect(
         await rawCall(
           socket,
-          '{"signIn":"Nick!","model":"m","systemPrompt":"","request":"x"}',
+          '{"account":"Nick!","model":"m","systemPrompt":"","request":"x"}',
         ),
-        contains('not a call: `signIn` is not a model sign-in'),
+        contains('not a call: `account` is not an account'),
       );
       expect(seen, isEmpty);
     });
@@ -1126,7 +1127,7 @@ void main() {
       expect(
         await rawCall(
           socket,
-          '{"signIn":"chatgpt","signIn":"other","model":"m",'
+          '{"account":"chatgpt","account":"other","model":"m",'
           '"systemPrompt":"","request":"x"}',
         ),
         contains('not a call: a key named twice in one object'),

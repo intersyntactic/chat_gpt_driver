@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart'
     show ModelRequestEntryId;
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
@@ -51,7 +52,7 @@ Entry entryOf(
 }
 
 final driver = chatGptDriver;
-final cam = ModelSignInName.parse('cam-chatgpt')!;
+final cam = Account.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
 final trajectory = trajectoryOf('trajectory');
 final aRequest = storedModelRequest('You are Cam.', 'Hi');
@@ -62,7 +63,7 @@ final me = UserId.parse(1001)!;
 final someoneElse = UserId.parse(1002)!;
 
 final startingModel = CallGoesAsStartingModel(
-  ModelAndSignIn(signIn: cam, model: gpt),
+  ModelAndAccount(account: cam, model: gpt),
   rules: rules,
 );
 
@@ -105,7 +106,7 @@ void main() {
       expect(call.trajectory, trajectory);
       expect(call.proposed, allow.proposed);
       expect(call.request, requestId);
-      expect(call.granted.settings.signIn, cam);
+      expect(call.granted.settings.account, cam);
       expect(call.granted.settings.model, gpt);
       expect(call.granted.effort, isNull);
       expect(logged, isEmpty);
@@ -547,7 +548,7 @@ void main() {
           person: PersonName.parse('nick')!,
           row: RuleName.parse('models')!,
           rules: rules,
-          settings: ModelAndSignIn(signIn: cam, model: gpt),
+          settings: ModelAndAccount(account: cam, model: gpt),
           effortChosen: Effort.xhigh,
         ),
         decision: entryIdOf('allowed choice'),

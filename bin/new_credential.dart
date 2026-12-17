@@ -22,9 +22,9 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:crypto/crypto.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 
 final _authorize = Uri.parse('https://auth.openai.com/api/accounts/authorize');
 const _scopes =
@@ -40,7 +40,7 @@ Future<void> main(List<String> args) async {
     _ => _fail('usage: chat_gpt_driver_new_credential <account> [--again]'),
   };
   final account =
-      ModelSignInName.parse(name) ??
+      Account.parse(name) ??
       _fail('$name is not an account name: a-z, 0-9, - and _');
   final home = Platform.environment['HOME'] ?? _fail('HOME is not set');
   final directory = Directory('$home/.config/intersyntactic/chat-gpt-driver');

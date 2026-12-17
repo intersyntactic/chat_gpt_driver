@@ -44,6 +44,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show ServingRefused, UnitRun;
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
@@ -67,7 +68,7 @@ Future<void> main() async {
   if (stat.mode & 0x3f != 0) {
     _fail('$state is open to others (mode ${stat.modeString()}); make it 0700');
   }
-  final Map<ModelSignInName, CredentialFile> credentials;
+  final Map<Account, CredentialFile> credentials;
   try {
     credentials = await CredentialFile.load(directory, log: stdout.writeln);
   } on Exception catch (e) {
@@ -103,7 +104,7 @@ Future<void> main() async {
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
-  Map<ModelSignInName, CredentialFile> credentials,
+  Map<Account, CredentialFile> credentials,
   Future<void> stop,
 ) async {
   final [socket, caller] = [
@@ -149,7 +150,7 @@ Future<void> _serveTheSocket(
 
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
-  Map<ModelSignInName, CredentialFile> credentials,
+  Map<Account, CredentialFile> credentials,
   Future<void> stop,
 ) async {
   for (final name in [

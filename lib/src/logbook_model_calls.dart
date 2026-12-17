@@ -180,7 +180,7 @@ Future<Outcome<ModelOutput>> askAsAllowed(
     case Ran(output: (:final systemPrompt, :final request)):
       final settings = call.granted.settings;
       return plans.ask(
-        settings.signIn,
+        settings.account,
         settings.model,
         systemPrompt,
         request,

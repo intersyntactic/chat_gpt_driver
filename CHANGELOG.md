@@ -3,6 +3,7 @@
 ## 0.11.0
 
 - **Breaking: what the driver holds for a ChatGPT plan is a credential, not a sign-in.** `ChatGptSignIn` is `ChatGptOAuthCredential`, `SignInFile` is `CredentialFile` (`credential`, was `signIn`), and `TokenRefused.signInAgain` is `newCredentialNeeded`. A credential file's `kind` is `chatgpt-oauth` (was `chatgpt-sign-in`); a file with the old kind is refused, so a live one has its `kind` rewritten when this deploys. The command is `chat_gpt_driver_new_credential` (was `chat_gpt_driver_sign_in`), the variable `CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS` (was `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS`), and the start line says `accounts:` (was `model sign-ins:`). A dead refresh says `the credential is dead: …`.
+- **Breaking: a call goes out as an account.** On `is_model_vocabulary` ^0.10.0 and `is_account_vocabulary` ^0.2.0: `ModelSignInName` is `Account`, and the socket call's `signIn` key is `account`. On `is_flight_director_entries` ^0.4.0, `is_agent_loop_entries` ^0.4.0 and, for the tests, `is_action_vocabulary` ^0.4.0 and `is_flight_rules` ^0.32.0. A call's settings in a decision say `account`, and a decision written before is refused, so this deploys with the flight director and the socket's callers.
 
 ## 0.10.2
 

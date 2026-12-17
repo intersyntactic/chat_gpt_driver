@@ -246,7 +246,7 @@ writes one call as JSON and closes its side; the service answers one JSON
 line per message and closes:
 
 ```
-→ {"signIn":"cam-chatgpt","model":"gpt-6.1-sol","systemPrompt":"…","request":"{\"tools\":[],\"items\":[{\"kind\":\"user\",\"text\":\"Hi\"}]}"}
+→ {"account":"cam-chatgpt","model":"gpt-6.1-sol","systemPrompt":"…","request":"{\"tools\":[],\"items\":[{\"kind\":\"user\",\"text\":\"Hi\"}]}"}
 ← {"kind":"reported","progress":{"kind":"modelTextArriving","text":"…"}}   (any number)
 ← {"kind":"finished","outcome":{"kind":"ran","output":<the ModelOutput>}}
 ← {"kind":"finished","outcome":{"kind":"nothingRan","why":"…"}}
@@ -256,7 +256,7 @@ line per message and closes:
 `{}` is a probe that never reaches the model:
 
 ```
-← {"kind":"finished","outcome":{"kind":"nothingRan","why":"not a call: `signIn` is not a string"}}
+← {"kind":"finished","outcome":{"kind":"nothingRan","why":"not a call: `account` is not an account"}}
 ```
 
 The package holds no client for this wire: each caller, the flight director

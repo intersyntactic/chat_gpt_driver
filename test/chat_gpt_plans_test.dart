@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -42,7 +43,7 @@ void main() {
     });
     final dir = await Directory.systemTemp.createTemp('plans');
     addTearDown(() => dir.delete(recursive: true));
-    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final cam = Account.parse('cam-chatgpt')!;
     final plans = ChatGptPlans(
       {
         cam: CredentialFile(
@@ -101,7 +102,7 @@ void main() {
     });
     final dir = await Directory.systemTemp.createTemp('plans');
     addTearDown(() => dir.delete(recursive: true));
-    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final cam = Account.parse('cam-chatgpt')!;
     final plans = ChatGptPlans({
       cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
@@ -160,7 +161,7 @@ void main() {
     });
     final dir = await Directory.systemTemp.createTemp('plans');
     addTearDown(() => dir.delete(recursive: true));
-    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final cam = Account.parse('cam-chatgpt')!;
     final plans = ChatGptPlans({
       cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),

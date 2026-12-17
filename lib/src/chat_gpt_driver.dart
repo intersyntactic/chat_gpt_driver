@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show unencodableAfterRunning, unencodableNothingRan;
@@ -20,7 +21,7 @@ import 'socket_answer.dart';
 ///
 /// A caller connects, writes one call as JSON and closes its side:
 ///
-///     {"signIn":"…","model":"…","systemPrompt":"…","request":"…"}
+///     {"account":"…","model":"…","systemPrompt":"…","request":"…"}
 ///
 /// The driver answers one JSON line per message and closes: any number of
 /// `{"kind":"reported","progress":…}` while the reply streams, then one
@@ -45,7 +46,7 @@ final class ChatGptDriver {
   /// caller's user from the kernel, the running kernel's by default. A
   /// socket file nothing listens on is replaced.
   static Future<ChatGptDriver> start(
-    Map<ModelSignInName, CredentialFile> credentials, {
+    Map<Account, CredentialFile> credentials, {
     required UserId caller,
     required File socket,
     Uri? endpoint,
@@ -153,7 +154,7 @@ final class ChatGptDriver {
         return;
       }
       final outcome = await _plans.ask(
-        call.signIn,
+        call.account,
         call.model,
         call.systemPrompt,
         request,

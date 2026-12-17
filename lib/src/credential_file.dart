@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'credential.dart';
@@ -69,19 +69,19 @@ final class CredentialFile {
 
   /// Each file in [directory] not starting with `.`, named for its model
   /// credential, as a [CredentialFile]. A dot file is a write that never finished.
-  static Future<Map<ModelSignInName, CredentialFile>> load(
+  static Future<Map<Account, CredentialFile>> load(
     Directory directory, {
     RefreshesTokens refresh = refreshAtOpenAi,
     DateTime Function() now = DateTime.now,
     void Function(String line)? log,
   }) async {
-    final loaded = <ModelSignInName, CredentialFile>{};
+    final loaded = <Account, CredentialFile>{};
     await for (final file in directory.list()) {
       if (file is! File) continue;
       final name = file.uri.pathSegments.last;
       if (name.startsWith('.')) continue;
       final account =
-          ModelSignInName.parse(name) ??
+          Account.parse(name) ??
           (throw FormatException('not an account name', name));
       final Credential credential;
       try {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -37,7 +38,7 @@ final class ChatGptPlans {
   /// [connectSocket], and close once idle for [socketIdle] or 55 minutes
   /// after opening; with [sockets] false every call is a POST.
   ChatGptPlans(
-    Map<ModelSignInName, CredentialFile> credentials, {
+    Map<Account, CredentialFile> credentials, {
     Uri? endpoint,
     this.limit = const Duration(minutes: 10),
     void Function(String line)? log,
@@ -48,7 +49,7 @@ final class ChatGptPlans {
        _endpoint = endpoint ?? Uri.parse('https://api.openai.com/v1/responses'),
        _log = log ?? _silent;
 
-  final Map<ModelSignInName, CredentialFile> _credentials;
+  final Map<Account, CredentialFile> _credentials;
   final Uri _endpoint;
   final bool _sockets;
   final ConnectsSocket _connectSocket;
@@ -63,14 +64,11 @@ final class ChatGptPlans {
   /// reply is covered, so no socket in here is mid-call. Each waits with
   /// the timer that closes it when no call takes it in time.
   final _free =
-      <
-        (ModelSignInName, PromptCacheKey),
-        ({PlanSocket socket, Timer closes})
-      >{};
+      <(Account, PromptCacheKey), ({PlanSocket socket, Timer closes})>{};
 
   /// The conversations whose socket a call holds or is opening: a second
   /// call for one of them goes over HTTP.
-  final _claimed = <(ModelSignInName, PromptCacheKey)>{};
+  final _claimed = <(Account, PromptCacheKey)>{};
 
   /// The sockets calls hold, so [close] reaches them too.
   final _held = <PlanSocket>{};
@@ -96,7 +94,7 @@ final class ChatGptPlans {
   /// as a POST. The claim is made before any await, so two calls cannot
   /// take one socket. Every socket taken goes to [_putBack].
   Future<PlanSocket?> _take(
-    ModelSignInName account,
+    Account account,
     PromptCacheKey key,
     AccessToken token,
     String call,
@@ -130,7 +128,7 @@ final class ChatGptPlans {
   /// Ends [socket]'s call: back in the pool for [account] and [key] when
   /// [reusable] (its last event read), closed otherwise.
   void _putBack(
-    ModelSignInName account,
+    Account account,
     PromptCacheKey key,
     PlanSocket socket, {
     required bool reusable,
@@ -166,7 +164,7 @@ final class ChatGptPlans {
   /// [StoppedPartway], whatever the status: the conversation may have
   /// reached OpenAI, and the plan's allowance may be spent.
   Future<Outcome<ModelOutput>> ask(
-    ModelSignInName account,
+    Account account,
     ModelName model,
     String systemPrompt,
     ModelRequest request, {
@@ -284,7 +282,7 @@ final class ChatGptPlans {
   /// reached, never a guess. Its client is its own and closed only once it
   /// is done, since the call beside it can end first.
   Future<int?> _contextWindow(
-    ModelSignInName account,
+    Account account,
     ModelName model,
     AccessToken token,
   ) async {
@@ -339,7 +337,7 @@ final class ChatGptPlans {
   }
 
   /// Each account's models' context windows, by slug.
-  final _windows = <ModelSignInName, Map<String, int>>{};
+  final _windows = <Account, Map<String, int>>{};
 
   static const _modelsLimit = Duration(seconds: 15);
 

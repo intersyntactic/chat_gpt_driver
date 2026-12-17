@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
@@ -23,7 +24,7 @@ Future<void> main(List<String> args) async {
   }, endpoint: Uri.parse('https://127.0.0.1:1/token'));
 
   final dir = await Directory('/tmp').createTemp('cgd');
-  final cam = ModelSignInName.parse('cam')!;
+  final cam = Account.parse('cam')!;
   final driver = await ChatGptDriver.start(
     {
       cam: CredentialFile(
@@ -45,7 +46,7 @@ Future<void> main(List<String> args) async {
     utf8.encode(
       jsonEncode(
         ModelCall(
-          signIn: cam,
+          account: cam,
           model: ModelName.parse('gpt-6.1-sol')!,
           systemPrompt: 'You are Cam.',
           request: ModelRequest(
