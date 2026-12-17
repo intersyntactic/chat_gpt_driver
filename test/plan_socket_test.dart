@@ -109,11 +109,11 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  Future<Outcome<ModelReply>> ask(String request) =>
+  Future<Outcome<ModelOutput>> ask(ModelRequest request) =>
       plans.ask(cam, model, 'You are Cam.', request, effort: null);
 
-  String turns(List<ModelTurn> turns) =>
-      ModelRequest(tools: const [], turns: turns).encode();
+  ModelRequest turns(List<ModelInputItem> turns) =>
+      ModelRequest(tools: const [], items: turns);
 
   List<Object?> inputOf(Map<String, Object?> frame) =>
       frame['input']! as List<Object?>; // cast-ok: the driver's own frame
@@ -123,7 +123,7 @@ void main() {
       completed('resp_1', [said('Hello')]),
     ];
     final outcome = await ask(turns([const UserSaid('Hi')]));
-    expect((outcome as Ran<ModelReply>).output.text, 'Hello');
+    expect((outcome as Ran<ModelOutput>).output.text, 'Hello');
     expect(posts, 0);
     expect(frames.single['type'], 'response.create');
     expect(frames.single.containsKey('stream'), isFalse);
@@ -146,7 +146,7 @@ void main() {
         const UserSaid('And?'),
       ]),
     );
-    expect((outcome as Ran<ModelReply>).output.text, 'More');
+    expect((outcome as Ran<ModelOutput>).output.text, 'More');
     expect(logged, [
       'cam-chatgpt gpt-6.1-sol: over a socket, whole',
       'cam-chatgpt gpt-6.1-sol: 2 output tokens, reasoning not reported',
@@ -180,7 +180,7 @@ void main() {
           : completed('resp_2', [said('Done')]),
     ];
     final first = await ask(turns([const UserSaid('Look it up')]));
-    final reply = (first as Ran<ModelReply>).output as ProposedToolCalls;
+    final reply = (first as Ran<ModelOutput>).output as ProposedToolCalls;
     await ask(
       turns([
         const UserSaid('Look it up'),
@@ -248,7 +248,7 @@ void main() {
         const UserSaid('And?'),
       ]),
     );
-    expect((outcome as Ran<ModelReply>).output.text, 'More');
+    expect((outcome as Ran<ModelOutput>).output.text, 'More');
     expect(frames[1]['previous_response_id'], 'resp_1');
     expect(frames[2].containsKey('previous_response_id'), isFalse);
     expect(inputOf(frames[2]), hasLength(3));
@@ -273,7 +273,7 @@ void main() {
         const UserSaid('And?'),
       ]),
     );
-    expect(outcome, isA<StoppedPartway<ModelReply>>());
+    expect(outcome, isA<StoppedPartway<ModelOutput>>());
     expect(frames, hasLength(2), reason: 'it may have run, so not resent');
     final next = await ask(
       turns([
@@ -282,7 +282,7 @@ void main() {
         const UserSaid('And?'),
       ]),
     );
-    expect((next as Ran<ModelReply>).output.text, 'More');
+    expect((next as Ran<ModelOutput>).output.text, 'More');
     expect(upgrades, 2);
     expect(frames[2].containsKey('previous_response_id'), isFalse);
     expect(inputOf(frames[2]), hasLength(3));
@@ -294,7 +294,7 @@ void main() {
       null,
     ];
     final outcome = await ask(turns([const UserSaid('Hi')]));
-    expect(outcome, isA<StoppedPartway<ModelReply>>());
+    expect(outcome, isA<StoppedPartway<ModelOutput>>());
     expect(upgrades, 1, reason: 'a reply already begun is not resent');
   });
 
@@ -313,9 +313,9 @@ void main() {
     final first = ask(turns([const UserSaid('Hi')]));
     await untilLogged('output tokens');
     final second = await ask(turns([const UserSaid('Hi')]));
-    expect((second as Ran<ModelReply>).output.text, 'by POST');
+    expect((second as Ran<ModelOutput>).output.text, 'by POST');
     modelsHeld!.complete();
-    expect(await first, isA<Ran<ModelReply>>());
+    expect(await first, isA<Ran<ModelOutput>>());
     expect(frames, hasLength(1), reason: 'the second never touched it');
     expect(posts, 1);
     expect(logged, contains(contains('mid-call, so over HTTP')));
@@ -342,7 +342,7 @@ void main() {
       ask(turns([const UserSaid('Hi')])),
       ask(turns([const UserSaid('Hi')])),
     ]);
-    expect(both, everyElement(isA<Ran<ModelReply>>()));
+    expect(both, everyElement(isA<Ran<ModelOutput>>()));
     expect(upgrades, 1);
     expect(posts, 1);
   });
@@ -426,7 +426,7 @@ void main() {
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
     final outcome = await ask(turns([const UserSaid('Hi')]));
-    expect((outcome as Ran<ModelReply>).output.text, 'by POST');
+    expect((outcome as Ran<ModelOutput>).output.text, 'by POST');
     expect(posts, 1);
   });
 

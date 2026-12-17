@@ -23,8 +23,8 @@
 ///       chat_gpt_driver
 ///
 /// Then it needs systemd's `INVOCATION_ID`, writes the driver's serving entry
-/// once its start checks pass, and carries out each model call the airlock
-/// allows the driver, at the effort the call's grant names. The socket's
+/// once its start checks pass, and carries out each model call the flight
+/// director allows the driver, at the effort the call's grant names. The socket's
 /// variables, the effort variable and the rehearsal variable must be unset:
 /// a unit names one way.
 ///
@@ -44,14 +44,13 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:is_airlock_api/is_airlock_api.dart' show UnitRun;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show ServingRefused;
+    show ServingRefused, UnitRun;
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show DriverName;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show DriverName, UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
-import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 Future<void> main() async {
   // Watched before anything else, so a stop during start-up is caught

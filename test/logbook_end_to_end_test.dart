@@ -1,26 +1,45 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:is_airlock_api/is_airlock_api.dart';
-import 'package:is_content_id/is_content_id.dart';
-import 'package:is_shapes/is_shapes.dart';
+import 'package:is_action_vocabulary/is_action_vocabulary.dart';
+import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
+import 'package:is_content_id/is_content_id.dart';
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+    show DriverProcessServing, UnitRun;
+import 'package:is_driver_version_check/is_driver_version_check.dart';
+import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_logbook/is_logbook.dart';
 import 'package:is_logbook/service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show Kind;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show Kind, SenderWritableKind, UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
-import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
-    show UserId;
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
+    show EntryId, TrajectoryId;
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart'
+    show readOutcomeOfProposedAction;
 import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
 import 'token_reply_for_tests.dart';
 
+/// This test's own process, which lives as long as the logbook it runs.
+final class _ThisProcess implements DriverProcess {
+  const _ThisProcess();
+
+  @override
+  ProcessLife life() => Alive(pid);
+
+  @override
+  void close() {}
+}
+
 /// The driver against a real logbook service: the loop's trajectory, its
-/// model request in pieces, the airlock's allow, then the driver's serving
-/// entry, take and outcome, each written and read over the sockets.
+/// model request in pieces, the flight director's allow, then the driver's
+/// serving entry, take and outcome, each written and read over the sockets.
 void main() {
   final me = Process.runSync('id', ['-un']).stdout.toString().trim();
   final myUid = UserId.parse(
@@ -31,6 +50,12 @@ void main() {
   final gpt = ModelName.parse('gpt-6.1-sol')!;
   final trajectory = 'a1' * 32;
   final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
+
+  // Where systemd runs the driver, which neither CI nor a Mac does.
+  final version = DriverVersion.parse(
+    '0::/system.slice/system-version_${'a' * 40}_${'b' * 12}.slice/'
+    'intersyntactic-chat-gpt-driver.service',
+  )!;
 
   late Directory dir;
   late LogbookService service;
@@ -43,16 +68,18 @@ void main() {
     asked.clear();
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('cgl');
-    // The driver reads only by its driver: and driver-reads: grant. The
-    // reads: line is for this test's own check of the serving entry, a kind
-    // the driver never reads, since test and driver share one user.
+    // The driver reads its request and pieces only by its driver-reads:
+    // line and the allow's reads lines. The reads: line is for this test's own check of the serving
+    // entry, a kind the driver never reads, since test and driver share one
+    // user.
     service = await LogbookService.start(
       Logbook.open(Directory('${dir.path}/j')..createSync())!,
       SenderTable.parse(
         utf8.encode(
           '$me users-assigned-to-trajectory model-request model-request-piece '
-          'action-proposed-by-agent-loop airlock-decision-on-action take '
-          'outcome-of-proposed-action driver-process-serving\n'
+          'action-proposed-by-agent-loop flight-director-decision-on-action '
+          'take outcome-of-proposed-action driver-process-serving '
+          'driver-version-expected\n'
           'driver: chat-gpt-driver $me=intersyntactic-chat-gpt-driver.service\n'
           'driver-reads: chat-gpt-driver model-request model-request-piece\n'
           'reads: $me driver-process-serving\n',
@@ -60,9 +87,20 @@ void main() {
       ),
       File('${dir.path}/w.sock'),
       readSocket: File('${dir.path}/r.sock'),
+      readDriverProcess: (_) =>
+          DriverProcessRead.of(const _ThisProcess(), version)!,
     );
     writer = LogbookWriter('${dir.path}/w.sock');
     reader = LogbookReader('${dir.path}/r.sock');
+    // As a deploy writes it: a take from any other version is refused.
+    expect(
+      await writer.write(
+        Kind.driverVersionExpected,
+        DriverVersionExpectedBody(chatGptDriver.name, version).encode(),
+        previous: null,
+      ),
+      isA<Written>(),
+    );
     chatGpt = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     chatGpt.listen((request) async {
       // wire-ok: the fake routes by the path the driver asks for.
@@ -102,8 +140,12 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<ObjectId> write(String kind, List<int> body, {ObjectId? after}) async {
-    final result = await writer.write(Kind.parse(kind)!, body, previous: after);
+  Future<ObjectId> write(
+    SenderWritableKind kind,
+    List<int> body, {
+    ObjectId? after,
+  }) async {
+    final result = await writer.write(kind, body, previous: after);
     return switch (result) {
       Written(:final entry) => entry,
       final other => throw StateError('$kind: $other'),
@@ -123,52 +165,57 @@ void main() {
     // The loop's trajectory, its proposal and its model request, in order
     // on one chain.
     var tip = await write(
-      'users-assigned-to-trajectory',
+      Kind.parse('users-assigned-to-trajectory')!,
       utf8.encode(
         '{"trajectory":"$trajectory","mission":"${'b1' * 32}",'
         '"loopUser":"${myUid.number}","suit":"5004"}',
       ),
     );
+    final stored = <Uint8List>[];
+    Future<ObjectId> extend(SenderWritableKind kind, String body) async {
+      stored.add(utf8.encode('$kind\n${tip.hex}\n$body'));
+      return tip = await write(kind, utf8.encode(body), after: tip);
+    }
+
     Future<TextFromPieces> text(String t) async {
-      tip = await write(
+      final piece = await extend(
         ModelRequestPiece.kind,
-        utf8.encode(jsonEncode(ModelRequestPiece(t).toJson())),
-        after: tip,
+        jsonEncode(ModelRequestPiece.of(t)!.toJson()),
       );
-      return TextFromPieces(
-        pieces: [EntryId.parse(tip.hex)!],
+      return TextFromPieces.of(
+        pieces: [EntryId.parse(piece.hex)!],
         sha256: ObjectId.of(utf8.encode(t)),
-      );
+      )!;
     }
 
     final systemPrompt = await text('You are Cam.');
     final request = await text(
-      ModelRequest(tools: const [], turns: const [UserSaid('Hi')]).encode(),
+      ModelRequest(tools: const [], items: const [UserSaid('Hi')]).encode(),
     );
-    final requestEntry = tip = await write(
+    final requestEntry = await extend(
       ModelRequestFromPieces.kind,
-      utf8.encode(
-        jsonEncode(
-          ModelRequestFromPieces(
-            systemPrompt: systemPrompt,
-            request: request,
-          ).toJson(),
-        ),
+      jsonEncode(
+        ModelRequestFromPieces(
+          systemPrompt: systemPrompt,
+          request: request,
+        ).toJson(),
       ),
-      after: tip,
     );
 
-    // The loop's proposal to send it, then the airlock's allow of it.
+    // The loop's proposal to send it, then the flight director's allow.
     final callOf = ModelRequestEntryId(
       request: EntryId.parse(requestEntry.hex)!,
     );
     final proposal = await write(
       ActionProposedByAgentLoop.kind,
-      utf8.encode(proposalBody(Program.askTheModel, callOf)),
+      utf8.encode(
+        AskTheModelAction(callOf).proposal(at: ProposedForTheModelCall.at(0)),
+      ),
       after: requestEntry,
     );
     final allow = decidedModelCall(
-      callOf.request,
+      callOf,
+      stored,
       trajectory: TrajectoryId.parse(trajectory)!,
       granted: CallGoesAsStartingModel(
         ModelAndSignIn(signIn: cam, model: gpt),
@@ -178,7 +225,7 @@ void main() {
       previous: requestEntry,
     );
     expect(allow.proposed, EntryId.parse(proposal.hex));
-    await write(AirlockDecisionOnAction.kind, allow.body);
+    await write(FlightDirectorDecisionOnAction.kind, allow.body);
 
     final signInDir = Directory('${dir.path}/signins')..createSync();
     final logged = <String>[];

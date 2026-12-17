@@ -2,18 +2,18 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
-import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
+    show ModelRequestFromPieces, ModelRequestPiece, TextFromPieces;
 import 'package:is_content_id/is_content_id.dart';
-import 'package:is_shapes/is_shapes.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart';
-import 'package:is_driver_version_check/is_driver_version_check.dart'
-    show TakeBody, TakeNonce;
+import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show DriverName, Kind;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show DriverName, Kind, TakeBody, TakeNonce, UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
+    show EntryId, TrajectoryId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
-import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart'
-    show UserId;
 
 import 'chat_gpt_plans.dart';
 
@@ -21,7 +21,10 @@ import 'chat_gpt_plans.dart';
 /// never takes a call allowed to another model driver.
 final chatGptDriver = ModelDriver.named(DriverName.parse('chat-gpt-driver')!)!;
 
-/// A model call the airlock allowed [chatGptDriver], as its decision
+/// How [chatGptDriver] reads decisions: a model driver serves every suit.
+final _reader = DriverSharedBySuits.model(chatGptDriver);
+
+/// A model call the flight director allowed [chatGptDriver], as its decision
 /// entry holds it. It's small on purpose: the take loop keeps every allow it
 /// sees for the life of the process, so the texts are read only when the
 /// call is acted on.
@@ -51,7 +54,7 @@ final class ModelCallToTake {
   /// are ordinary; also null, with why given to [log], when it is a decision
   /// that can't be read, or an allow to [chatGptDriver] that is not a model call on
   /// a trajectory's chain, since the driver can do nothing with either and
-  /// the airlock ends an allow at its valid-until.
+  /// the flight director ends an allow at its valid-until.
   ///
   /// The one place a decision is read, so a change to the decision's shape
   /// changes only this.
@@ -59,22 +62,24 @@ final class ModelCallToTake {
     Entry entry, {
     required void Function(String line) log,
   }) {
-    if (entry.kind != Kind.airlockDecisionOnAction) return null;
+    if (entry.kind != Kind.flightDirectorDecisionOnAction) return null;
     final ReadForDriver decided;
     try {
-      decided = AirlockDecisionOnAction.readForDriver(
+      decided = FlightDirectorDecisionOnAction.readForDriver(
         entry.body,
-        chatGptDriver,
+        _reader,
       );
     } on FormatException catch (e) {
       log('decision ${entry.id.hex}: unreadable: ${e.message}');
       return null;
     }
     return switch ((decided, entry.trajectory)) {
-      (NotForThisDriver(), _) => null,
+      // A model driver is shared by every suit, so no allow to it is for
+      // another wearing.
+      (NotForThisDriver() || NotForThisWearing(), _) => null,
       (
         ForThisDriver(
-          entry: AirlockDecisionOnAction(:final proposed),
+          entry: FlightDirectorDecisionOnAction(:final proposed),
           allow: AllowedModelCall(:final call, :final granted),
         ),
         final trajectory?,
@@ -102,7 +107,7 @@ typedef GetsEntry = Future<Got> Function(ObjectId entry);
 /// The decision, take, serving and outcome entries of one ChatGPT driver
 /// process: [run] of a unit of [chatGptDriver], running as [user].
 final class ModelCallTakeEntries
-    implements ReadsAndWritesTakeEntries<ModelCallToTake, ModelReply> {
+    implements ReadsAndWritesTakeEntries<ModelCallToTake, ModelOutput> {
   /// [log] gets why a decision, or an allow to [chatGptDriver], couldn't be
   /// read.
   ModelCallTakeEntries(UnitRun run, this.user, this._log)
@@ -124,7 +129,7 @@ final class ModelCallTakeEntries
 
   @override
   Set<Kind> get kinds => {
-    Kind.airlockDecisionOnAction,
+    Kind.flightDirectorDecisionOnAction,
     Kind.take,
     Kind.outcomeOfProposedAction,
   };
@@ -153,24 +158,25 @@ final class ModelCallTakeEntries
   }
 
   @override
-  EntryToWrite outcome(ModelCallToTake action, Outcome<ModelReply> outcome) => (
-    kind: Kind.outcomeOfProposedAction,
-    body: utf8.encode(
-      jsonEncode(
-        outcomeOfProposedActionToJson(
-          action.proposed,
-          outcome.toJson((reply) => reply.toJson()),
+  EntryToWrite outcome(ModelCallToTake action, Outcome<ModelOutput> outcome) =>
+      (
+        kind: Kind.outcomeOfProposedAction,
+        body: utf8.encode(
+          jsonEncode(
+            outcomeOfProposedActionToJson(
+              action.proposed,
+              outcome.toJson((reply) => reply.toJson()),
+            ),
+          ),
         ),
-      ),
-    ),
-  );
+      );
 }
 
 /// Carries out [call]: reads its system prompt and request from the
 /// logbook through [get] ([readModelRequestTexts]), then asks through
 /// [plans] as its grant says. Pieces of the reply as it streams are
 /// dropped: the outcome carries the whole reply.
-Future<Outcome<ModelReply>> askAsAllowed(
+Future<Outcome<ModelOutput>> askAsAllowed(
   ModelCallToTake call, {
   required GetsEntry get,
   required ChatGptPlans plans,
@@ -182,7 +188,7 @@ Future<Outcome<ModelReply>> askAsAllowed(
         settings.signIn,
         settings.model,
         systemPrompt,
-        request.encode(),
+        request,
         effort: call.granted.effort,
       );
     case NothingRan(:final why) || StoppedPartway(:final why):
@@ -204,7 +210,7 @@ const maxTexts = 16 << 20;
 /// would go out without the granted effort. [NothingRan] with why when any
 /// of that fails, since nothing has been sent.
 ///
-/// This check does not rely on the airlock having made it: it is the last
+/// This check does not rely on the flight director having made it: it is the last
 /// one before the call leaves the machine.
 Future<Outcome<({String systemPrompt, ModelRequest request})>>
 readModelRequestTexts(ModelCallToTake call, GetsEntry get) async {
@@ -283,8 +289,8 @@ readModelRequestTexts(ModelCallToTake call, GetsEntry get) async {
   }
 }
 
-final _modelRequestKind = Kind.parse(ModelRequestFromPieces.kind)!;
-final _modelRequestPieceKind = Kind.parse(ModelRequestPiece.kind)!;
+final _modelRequestKind = ModelRequestFromPieces.kind;
+final _modelRequestPieceKind = ModelRequestPiece.kind;
 
 /// The body of the entry [id] names, when it is of [kind] and on
 /// [trajectory]'s chain; else [NothingRan] with why.
@@ -330,10 +336,10 @@ GetsEntry retryingBriefFailures(
   }
 };
 
-/// The take loop that carries out every model call the airlock allows
+/// The take loop that carries out every model call the flight director allows
 /// [chatGptDriver], asking through [plans] and reading each call's texts
 /// through [get], retrying its brief failures ([retryingBriefFailures]).
-DriverUnitTakeLoop<ModelCallToTake, ModelReply> takeLoopOfAllowedModelCalls({
+DriverUnitTakeLoop<ModelCallToTake, ModelOutput> takeLoopOfAllowedModelCalls({
   required ModelCallTakeEntries entries,
   required SubscribesToEntries subscribe,
   required WritesEntry write,

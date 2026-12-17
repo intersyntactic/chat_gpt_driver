@@ -32,8 +32,8 @@ sealed class TokenReply {
     }
     if (status != 200) {
       final (code, description) = switch ((
-        json?.stringLoosely('error'),
-        json?.stringLoosely('error_description'),
+        json?.valueOrNull('error').looseString,
+        json?.valueOrNull('error_description').looseString,
       )) {
         (final code?, final d?) => (code, d),
         (final code?, null) => (code, code),
@@ -46,20 +46,20 @@ sealed class TokenReply {
       );
     }
     return switch ((
-      json?.stringLoosely('access_token'),
-      json?.stringLoosely('refresh_token'),
+      json?.valueOrNull('access_token').looseString,
+      json?.valueOrNull('refresh_token').looseString,
     )) {
       (final access?, final refresh?)
           when json != null && access.isNotEmpty && refresh.isNotEmpty =>
         Tokens._(
           accessToken: access,
           refreshToken: refresh,
-          idToken: switch (json.stringLoosely('id_token')) {
+          idToken: switch (json.valueOrNull('id_token').looseString) {
             final t? when t.isNotEmpty => t,
             _ => null,
           },
-          expiresIn: json.numberLoosely('expires_in'),
-          scope: json.stringLoosely('scope'),
+          expiresIn: json.valueOrNull('expires_in').looseNumber,
+          scope: json.valueOrNull('scope').looseString,
           // Either of two kinds, so read as it came.
           earliestRefreshAt: _time(json.raw('earliest_refresh_at')),
         ),

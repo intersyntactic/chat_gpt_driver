@@ -27,12 +27,12 @@ sealed class SocketAnswerLine {
     }
     return switch (kind) {
       _LineKind.reported => ReplyPieceLine(
-        ReplyArriving.fromJson(object.raw(kind.field)),
+        ModelTextArriving.fromJson(object.raw('progress')),
       ),
       _LineKind.finished => OutcomeLine(
         Outcome.fromJson(
-          object.value(kind.field),
-          (output) => ModelReply.fromJson(output.toJson()),
+          object.value('outcome'),
+          (output) => ModelOutput.fromJson(output.toJson()),
         ),
       ),
     };
@@ -43,7 +43,7 @@ sealed class SocketAnswerLine {
 final class ReplyPieceLine extends SocketAnswerLine {
   const ReplyPieceLine(this.piece);
 
-  final ReplyArriving piece;
+  final ModelTextArriving piece;
 
   @override
   JsonObject toJson() => JsonObject.of({
@@ -56,7 +56,7 @@ final class ReplyPieceLine extends SocketAnswerLine {
 final class OutcomeLine extends SocketAnswerLine {
   const OutcomeLine(this.outcome);
 
-  final Outcome<ModelReply> outcome;
+  final Outcome<ModelOutput> outcome;
 
   @override
   JsonObject toJson() => JsonObject.of({

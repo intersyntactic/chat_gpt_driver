@@ -1,12 +1,21 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:is_airlock_api/is_airlock_api.dart';
-import 'package:is_content_id/is_content_id.dart';
-import 'package:is_logbook_format/is_logbook_format.dart' show DriverName;
-import 'package:is_shapes/is_shapes.dart';
+import 'package:is_action_vocabulary/is_action_vocabulary.dart';
+import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart' show chatGptDriver;
-import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
+import 'package:is_content_id/is_content_id.dart';
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+    show FileDriver, ModelDriver;
+import 'package:is_flight_director_entries/is_flight_director_entries.dart';
+import 'package:is_flight_rules/is_flight_rules.dart' show DenialReason;
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
+    show DriverName, Kind;
+import 'package:is_node_vocabulary/is_node_vocabulary.dart'
+    show EntryId, TrajectoryId;
+import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
+import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
+    show Suit;
 import 'package:test/test.dart';
 
 /// A model driver other than the one this program serves.
@@ -15,72 +24,125 @@ final claudeCodeDriver = ModelDriver.named(
 )!;
 
 final _suit = Suit.parse('suit-1')!;
+final PlaceInTrajectory _place = ProposedForTheModelCall.at(0);
+final _until = DateTime.utc(2099);
 
-/// The airlock's decision on a proposal to run [program] on [input] on
-/// [trajectory], made as the airlock makes it: the proposal read from the
-/// bytes the logbook stores, after [previous], then decided. A model call goes out as
-/// [granted] to [modelDriver], or is refused with [refused] when given;
-/// anything else is allowed. `proposed` is the proposal's entry id.
-({Uint8List body, EntryId proposed}) decided<I, O extends Object>(
-  Program<I, O> program,
-  I input, {
-  required TrajectoryId trajectory,
-  CallSettingsGranted? granted,
-  ModelDriver? modelDriver,
-  DenialReason? refused,
-  DateTime? validUntil,
-  ObjectId? previous,
-}) {
-  final stored = utf8.encode(
-    '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
-    '${proposalBody(program, input)}',
+/// A decision entry's body, and the id of the proposal it answers.
+typedef Decided = ({Uint8List body, EntryId proposed});
+
+/// An entry of [kind] holding [body], as the logbook stores it with no
+/// entry before it.
+Uint8List storedEntry(Kind kind, String body) => utf8.encode('$kind\n-\n$body');
+
+/// [stored]'s id, as the logbook names it: the sha256 of its bytes.
+EntryId idOfStored(Uint8List stored) =>
+    EntryId.parse(ObjectId.of(stored).hex)!; // same digest
+
+/// A model request whose system prompt is [systemPrompt] and whose request
+/// is [request], one piece entry each, all stored as the logbook stores
+/// them: the call naming it, and every entry, the request first.
+({ModelRequestEntryId call, List<Uint8List> stored}) storedModelRequest(
+  String systemPrompt,
+  String request,
+) {
+  final systemPromptPiece = storedEntry(
+    ModelRequestPiece.kind,
+    jsonEncode(ModelRequestPiece.of(systemPrompt)!.toJson()),
   );
-  final proposal = switch (ProposalToDecide.read(stored, (
-    id: trajectory,
-    suit: _suit,
-    reply: null,
-  ))) {
-    final ProposalToDecide p => p,
-    NotAProposalToDecide(:final why) => fail('not a proposal: $why'),
-  };
-  final decision = proposal.decided(
-    validUntil: validUntil ?? DateTime.utc(2099),
-    blocked: {},
-    modelDriverOf: (_) => modelDriver ?? chatGptDriver,
-    onRead: (_) => const GrantRead(by: null),
-    onWrite: (_) => const Refuse(RefusedByRules('not in these tests')),
-    onStart: (_) => const Refuse(RefusedByRules('not in these tests')),
-    onWebRequests: (_) => const Refuse(RefusedByRules('not in these tests')),
-    onFetch: (_) => const Refuse(RefusedByRules('not in these tests')),
-    onModelCall: (_) => switch (refused) {
-      final reason? => Refuse(reason),
-      null => GrantModelCall(
-        granted ?? (throw ArgumentError('a granted call needs its settings')),
-      ),
-    },
-    onReply: (_) => const Refuse(RefusedByRules('not in these tests')),
+  final requestPiece = storedEntry(
+    ModelRequestPiece.kind,
+    jsonEncode(ModelRequestPiece.of(request)!.toJson()),
   );
-  return (body: decision.toEntryBody(), proposed: proposal.id);
+  TextFromPieces textOf(Uint8List piece, String text) => TextFromPieces.of(
+    pieces: [idOfStored(piece)],
+    sha256: ObjectId.of(utf8.encode(text)),
+  )!;
+  final stored = storedEntry(
+    ModelRequestFromPieces.kind,
+    jsonEncode(
+      ModelRequestFromPieces(
+        systemPrompt: textOf(systemPromptPiece, systemPrompt),
+        request: textOf(requestPiece, request),
+      ).toJson(),
+    ),
+  );
+  return (
+    call: ModelRequestEntryId(request: idOfStored(stored)),
+    stored: [stored, systemPromptPiece, requestPiece],
+  );
 }
 
-/// A model call of [request] decided as [decided] decides it.
-({Uint8List body, EntryId proposed}) decidedModelCall(
-  EntryId request, {
+/// [decision] on the proposal of [action], made as the flight director
+/// makes it: from the bytes the logbook stores for the proposal, after
+/// [previous], on [trajectory].
+Decided _answering(
+  Action<Object> action,
+  Decision decision, {
+  required TrajectoryId trajectory,
+  ObjectId? previous,
+}) {
+  final decided = FlightDirectorDecisionOnAction.answering(
+    utf8.encode(
+      '${ActionProposedByAgentLoop.kind}\n${previous?.hex ?? '-'}\n'
+      '${action.proposal(at: _place)}',
+    ),
+    trajectory: trajectory,
+    place: _place,
+    decision: decision,
+  );
+  return (body: decided.toEntryBody(), proposed: decided.proposed);
+}
+
+/// The model call naming [call], whose entries the logbook stores as
+/// [stored], decided on [trajectory]: denied with [refused] when given,
+/// else allowed to [modelDriver] ([chatGptDriver] by default) as
+/// [granted].
+Decided decidedModelCall(
+  ModelRequestEntryId call,
+  Iterable<Uint8List> stored, {
   required TrajectoryId trajectory,
   CallSettingsGranted? granted,
   ModelDriver? modelDriver,
   DenialReason? refused,
   ObjectId? previous,
-}) => decided(
-  Program.askTheModel,
-  ModelRequestEntryId(request: request),
-  trajectory: trajectory,
-  granted: granted,
-  modelDriver: modelDriver,
-  refused: refused,
-  previous: previous,
-);
+}) {
+  final action = AskTheModelAction(call);
+  if (refused != null) {
+    return _answering(
+      action,
+      Deny.of(action, refused, const []),
+      trajectory: trajectory,
+      previous: previous,
+    );
+  }
+  final asRead = switch (ModelRequestAsRead.of(call, stored)) {
+    final ModelRequestAsRead read => read,
+    ModelRequestReadNotAsNamed(:final why) => fail('not as named: $why'),
+  };
+  return _answering(
+    action,
+    AllowedModelCall.of(
+      asRead,
+      granted ?? (throw ArgumentError('a granted call needs its settings')),
+      driver: modelDriver ?? chatGptDriver,
+      validUntil: _until,
+      reliedOn: const [],
+    ),
+    trajectory: trajectory,
+    previous: previous,
+  );
+}
 
-/// [program] on [input] as the body of the proposal entry a loop writes.
-String proposalBody<I, O extends Object>(Program<I, O> program, I input) =>
-    program.proposal(input, at: ProposedForTheModelCall.at(0));
+/// A read of [path] allowed to a file driver, on [trajectory].
+Decided decidedRead(RelativePath path, {required TrajectoryId trajectory}) =>
+    _answering(
+      ReadAction(path),
+      AllowedRead.of(
+        path,
+        by: null,
+        driver: FileDriver(_suit),
+        validUntil: _until,
+        reliedOn: const [],
+      ),
+      trajectory: trajectory,
+    );

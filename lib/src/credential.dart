@@ -134,9 +134,9 @@ final class ChatGptSignIn extends Credential {
     }
     return ChatGptSignIn._(
       clientId: clientId,
-      hostId: _nonEmpty(json, 'host_id'),
-      accessToken: _nonEmpty(json, 'access_token'),
-      refreshToken: _nonEmpty(json, 'refresh_token'),
+      hostId: _nonEmpty(json.string('host_id'), 'host_id'),
+      accessToken: _nonEmpty(json.string('access_token'), 'access_token'),
+      refreshToken: _nonEmpty(json.string('refresh_token'), 'refresh_token'),
       idToken: json.stringOrNull('id_token'),
       expiresAt: _time(json.string('expires_at'), 'expires_at'),
       earliestRefreshAt: _time(
@@ -147,11 +147,10 @@ final class ChatGptSignIn extends Credential {
     );
   }
 
-  static String _nonEmpty(JsonObject json, String field) =>
-      switch (json.string(field)) {
-        '' => throw FormatException('$field is empty'),
-        final s => s,
-      };
+  static String _nonEmpty(String value, String field) => switch (value) {
+    '' => throw FormatException('$field is empty'),
+    final s => s,
+  };
 
   static bool _unissued(String clientId) =>
       const {'dynamic_agent_client'}.contains(clientId);

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
@@ -21,7 +22,7 @@ import 'socket_answer.dart';
 ///
 /// The driver answers one JSON line per message and closes: any number of
 /// `{"kind":"reported","progress":…}` while the reply streams, then one
-/// `{"kind":"finished","outcome":…}`, the `Outcome<ModelReply>`
+/// `{"kind":"finished","outcome":…}`, the `Outcome<ModelOutput>`
 /// ([SocketAnswerLine]). Who is calling is read from the socket as the
 /// kernel reports it, never from the call. It runs as its own user, so a
 /// sign-in's tokens are readable and writable by this process and no other.
@@ -124,6 +125,7 @@ final class ChatGptDriver {
         return;
       }
       final ModelCall call;
+      final ModelRequest request;
       try {
         call = ModelCall.fromJson(
           decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(
@@ -135,11 +137,23 @@ final class ChatGptDriver {
         await socket.close();
         return;
       }
+      try {
+        request = ModelRequest.decode(call.request);
+      } on FormatException catch (e) {
+        _write(
+          socket,
+          OutcomeLine(
+            NothingRan('request: not a {tools, items} request: ${e.message}'),
+          ),
+        );
+        await socket.close();
+        return;
+      }
       final outcome = await _plans.ask(
         call.signIn,
         call.model,
         call.systemPrompt,
-        call.request,
+        request,
         effort: _reasoningEffort,
         report: (piece) => _write(socket, ReplyPieceLine(piece)),
       );
