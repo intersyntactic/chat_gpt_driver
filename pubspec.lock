@@ -213,10 +213,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_flight_director_entries
-      sha256: b98661575870ad48b89f69c216eedb4f1f19dcf0bb9333af4bb766d2f618ced4
+      sha256: ff59003e05ee48aa0014114abd9fe2aa3b544758289a998ee493ec0bcc25aadb
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.2.0"
   is_flight_rules:
     dependency: "direct dev"
     description:

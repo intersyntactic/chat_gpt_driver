@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- On `is_flight_director_entries` ^0.2.0: a decision is read with `readForDriver(body, chatGptDriver)`. 0.2.0 drops the check that an allow to a suit's driver was decided on the trajectory its suit is assigned to (is_logbook 0.17.2 makes it at the take), which never applied to a model driver, so what this driver takes is unchanged.
+
 ## 0.10.0
 
 - **Breaking: the r4 move.** Allows are read as the flight director's decisions, `flight-director-decision-on-action` (`FlightDirectorDecisionOnAction.readForDriver`, as a model driver every suit shares), from `is_flight_director_entries` ^0.1.0 in place of `is_airlock_api`; an `airlock-decision-on-action` entry is no longer read. The model request and its pieces come from `is_agent_loop_entries` ^0.2.0. On `is_model_vocabulary` ^0.8.0 (`ModelOutput`, `ModelInputItem`, `items` for `turns`, `ModelTextArriving`), `is_logbook_vocabulary` ^0.11.0 in place of `is_logbook_format`, `is_node_vocabulary` ^0.1.0 in place of `is_shapes`, `is_logbook_client` ^0.16.0, `is_driver_unit_take_loop` ^0.8.0, `is_outcome_vocabulary` ^0.5.0, `is_unix_socket_user_check` ^0.5.0 and `checked_json` ^0.7.6. `is_driver_version_check` is now for the tests only.
