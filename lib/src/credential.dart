@@ -4,12 +4,12 @@ import 'package:checked_json/checked_json.dart';
 
 import 'openai_accounts.dart';
 
-/// A model sign-in's secret. Each kind is a way a ChatGPT plan can be signed
-/// in, so a new kind is a new case here, never a change to the caller.
+/// A secret that gives access to a ChatGPT plan. Each kind is a way to
+/// hold that access, so a new kind is a new case here, never a change to the caller.
 sealed class Credential {
   const Credential();
 
-  /// [raw], a sign-in's credential file, or a [FormatException] naming what
+  /// [raw], a credential file, or a [FormatException] naming what
   /// is wrong with it but never its secret.
   static Credential parse(String raw) {
     final JsonObject? json;
@@ -30,15 +30,15 @@ sealed class Credential {
     }
     // A refusal names the field and what it should be, never its value.
     return switch (_CredentialKind.parse(kind)) {
-      _CredentialKind.chatGptSignIn => ChatGptSignIn._fromJson(json),
-      null => throw const FormatException('not a kind of model sign-in'),
+      _CredentialKind.chatGptOAuth => ChatGptOAuthCredential._fromJson(json),
+      null => throw const FormatException('not a kind of credential'),
     };
   }
 }
 
 /// The `kind` a credential file names.
 enum _CredentialKind {
-  chatGptSignIn('chatgpt-sign-in');
+  chatGptOAuth('chatgpt-oauth');
 
   const _CredentialKind(this.wireName);
   final String wireName;
@@ -49,9 +49,9 @@ enum _CredentialKind {
 
 /// One "Sign in with ChatGPT" (OAuth with PKCE), owned by one host. Its
 /// refresh token rotates on every refresh and the old one dies, so this is
-/// state: each refresh gives a new [ChatGptSignIn] that replaces the last.
-final class ChatGptSignIn extends Credential {
-  const ChatGptSignIn._({
+/// state: each refresh gives a new [ChatGptOAuthCredential] that replaces the last.
+final class ChatGptOAuthCredential extends Credential {
+  const ChatGptOAuthCredential._({
     required this.clientId,
     required this.hostId,
     required this.accessToken,
@@ -62,7 +62,7 @@ final class ChatGptSignIn extends Credential {
     required this.scopes,
   });
 
-  /// The scope that lets the access token spend the plan. A sign-in
+  /// The scope that lets the access token spend the plan. A credential
   /// without it is identity only.
   static const planScope = 'chatgpt.tokens.use.direct';
 
@@ -70,14 +70,14 @@ final class ChatGptSignIn extends Credential {
   /// `dynamic_agent_client`.
   final String clientId;
 
-  /// The `ext_agent_host_id` this sign-in was made for: the host that
+  /// The `ext_agent_host_id` this credential was made for: the host that
   /// refreshes it.
   final String hostId;
 
   final String accessToken;
   final String refreshToken;
 
-  /// Kept as the hint for signing in again; never checked or used here.
+  /// Kept as the hint for the next login; never checked or used here.
   final String? idToken;
 
   final DateTime expiresAt;
@@ -92,12 +92,12 @@ final class ChatGptSignIn extends Credential {
     return earliestRefreshAt.isAfter(due) ? earliestRefreshAt : due;
   }
 
-  /// A sign-in from OpenAI's [tokens] at [now]. The id token and scopes are
+  /// A credential from OpenAI's [tokens] at [now]. The id token and scopes are
   /// the reply's, or [idTokenIfNone] and [scopesIfNone] when it gave none.
   /// An `expires_in` that is absent or past a year reads as an hour; one of
   /// zero or less as now. No refresh is due within a minute of the reply,
   /// so a token that comes back already due is not refreshed again at once.
-  factory ChatGptSignIn.fromTokens(
+  factory ChatGptOAuthCredential.fromTokens(
     Tokens tokens, {
     required String clientId,
     required String hostId,
@@ -110,7 +110,7 @@ final class ChatGptSignIn extends Credential {
         ? 3600
         : (expiresIn <= 0 ? 0 : expiresIn.toInt());
     final soonest = now.add(const Duration(minutes: 1));
-    return ChatGptSignIn._(
+    return ChatGptOAuthCredential._(
       clientId: clientId,
       hostId: hostId,
       accessToken: tokens.accessToken,
@@ -127,12 +127,12 @@ final class ChatGptSignIn extends Credential {
 
   static const _maxExpiresIn = 366 * 24 * 60 * 60;
 
-  static ChatGptSignIn _fromJson(JsonObject json) {
+  static ChatGptOAuthCredential _fromJson(JsonObject json) {
     final clientId = json.string('client_id');
     if (clientId.isEmpty || _unissued(clientId)) {
       throw const FormatException('client_id is not an issued client id');
     }
-    return ChatGptSignIn._(
+    return ChatGptOAuthCredential._(
       clientId: clientId,
       hostId: _nonEmpty(json.string('host_id'), 'host_id'),
       accessToken: _nonEmpty(json.string('access_token'), 'access_token'),
@@ -161,7 +161,7 @@ final class ChatGptSignIn extends Credential {
 
   /// The credential file's text: what [Credential.parse] reads back.
   String encode() => const JsonEncoder.withIndent('  ').convert({
-    'kind': _CredentialKind.chatGptSignIn.wireName,
+    'kind': _CredentialKind.chatGptOAuth.wireName,
     'client_id': clientId,
     'host_id': hostId,
     'access_token': accessToken,
@@ -173,5 +173,5 @@ final class ChatGptSignIn extends Credential {
   });
 
   @override
-  String toString() => 'a chatgpt-sign-in';
+  String toString() => 'a chatgpt-oauth';
 }

@@ -13,7 +13,7 @@ void main() {
   setUpAll(() async {
     signedIn = await Directory.systemTemp.createTemp('service-start');
     await File('${signedIn.path}/cam-chatgpt')
-        .writeAsString(signInFor(now: DateTime.now()).encode());
+        .writeAsString(credentialFor(now: DateTime.now()).encode());
     empty = await Directory.systemTemp.createTemp('service-empty');
     for (final dir in [signedIn, empty]) {
       await Process.run('chmod', ['-R', 'go-rwx', dir.path]);
@@ -71,14 +71,14 @@ void main() {
     }
 
     refuses(
-      'as a rehearsal with no sign-ins, which would end live allows',
+      'as a rehearsal with no credentials, which would end live allows',
       {
         'DRIVER_NAME': 'chat-gpt-driver',
         'INVOCATION_ID': run,
         ...sockets,
-        'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS': '1',
+        'CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS': '1',
       },
-      'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS is set with DRIVER_NAME',
+      'CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS is set with DRIVER_NAME',
       state: () => empty,
     );
 

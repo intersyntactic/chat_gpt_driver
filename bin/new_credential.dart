@@ -1,20 +1,20 @@
 /// Signs a host in with ChatGPT, run on a computer with a browser, and
-/// writes the sign-in for that host, named for its model sign-in:
+/// writes the credential for that host, named for its account:
 ///
-///     chat_gpt_driver_sign_in <name>          # a new host
-///     chat_gpt_driver_sign_in <name> --again  # sign it in again
+///     chat_gpt_driver_new_credential <name>          # a new host
+///     chat_gpt_driver_new_credential <name> --again  # replace a dead credential
 ///
 /// The file is always `~/.config/intersyntactic/chat-gpt-driver/<name>`, in
 /// a directory closed to others and outside any checkout, so a commit can
-/// never pick a sign-in up.
+/// never pick a credential up.
 ///
 /// The redirect reaches `127.0.0.1` on this computer, not the host, so the
 /// browser part runs here and the file is then copied to the host over SSH;
 /// the host refreshes it from then on, and this copy goes stale at its
 /// first refresh. A new host is registered as its own client with its own
-/// `ext_agent_host_id`, never a copy of another's sign-in: each would
+/// `ext_agent_host_id`, never a copy of another's credential: each would
 /// rotate the other's refresh token away. `--again` keeps the file's client
-/// and host, for a host whose sign-in has died.
+/// and host, for a host whose credential has died.
 library;
 
 import 'dart:convert';
@@ -29,7 +29,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 final _authorize = Uri.parse('https://auth.openai.com/api/accounts/authorize');
 const _scopes =
     'openid profile email offline_access resource.invoke '
-    '${ChatGptSignIn.planScope}';
+    '${ChatGptOAuthCredential.planScope}';
 const _agentName = 'intersyntactic chat_gpt_driver';
 const _unissued = 'dynamic_agent_client';
 
@@ -37,22 +37,22 @@ Future<void> main(List<String> args) async {
   final (name, again) = switch (args) {
     [final name] => (name, false),
     [final name, '--again'] => (name, true),
-    _ => _fail('usage: chat_gpt_driver_sign_in <model sign-in name> [--again]'),
+    _ => _fail('usage: chat_gpt_driver_new_credential <account> [--again]'),
   };
-  final signInName =
+  final account =
       ModelSignInName.parse(name) ??
-      _fail('$name is not a model sign-in name: a-z, 0-9, - and _');
+      _fail('$name is not an account name: a-z, 0-9, - and _');
   final home = Platform.environment['HOME'] ?? _fail('HOME is not set');
   final directory = Directory('$home/.config/intersyntactic/chat-gpt-driver');
   await directory.create(recursive: true);
   _chmod('700', directory.path);
-  final path = '${directory.path}/$signInName';
+  final path = '${directory.path}/$account';
   final file = File(path);
-  final ChatGptSignIn? previous;
+  final ChatGptOAuthCredential? previous;
   if (again) {
-    if (!file.existsSync()) _fail('no sign-in at $path to sign in again');
+    if (!file.existsSync()) _fail('no credential at $path to replace');
     previous = switch (Credential.parse(await file.readAsString())) {
-      final ChatGptSignIn s => s,
+      final ChatGptOAuthCredential s => s,
     };
   } else if (file.existsSync()) {
     _fail('$path exists: --again signs its host in again');
@@ -82,14 +82,16 @@ Future<void> main(List<String> args) async {
         'code_challenge': _b64(sha256.convert(ascii.encode(verifier)).bytes),
       },
     );
-    stdout.writeln('Opening the browser to sign in. If it does not open:\n');
+    stdout.writeln(
+      'Opening the browser to log in to ChatGPT. If it does not open:\n',
+    );
     stdout.writeln(
       '  ${url.replace(queryParameters: {...url.queryParameters}..remove('id_token_hint'))}\n',
     );
     await Process.run(Platform.isMacOS ? 'open' : 'xdg-open', ['$url']);
 
     final q = (await _callback(server)).queryParameters;
-    if (q['state'] != state) _fail('the reply did not belong to this sign-in');
+    if (q['state'] != state) _fail('the reply did not belong to this login');
     if (q['error'] case final error?) {
       _fail('declined in the browser: ${q['error_description'] ?? error}');
     }
@@ -120,7 +122,7 @@ Future<void> main(List<String> args) async {
       final Tokens t => t,
       TokenRefused() => _fail('OpenAI refused the code: $reply'),
     };
-    final signIn = ChatGptSignIn.fromTokens(
+    final credential = ChatGptOAuthCredential.fromTokens(
       tokens,
       clientId: clientId,
       hostId: hostId,
@@ -128,18 +130,18 @@ Future<void> main(List<String> args) async {
       scopesIfNone: const [],
       now: DateTime.now(),
     );
-    if (!signIn.canUsePlan) {
+    if (!credential.canUsePlan) {
       _fail(
-        'signed in, but ${ChatGptSignIn.planScope} was not granted: '
-        'the plan cannot be used. Sign in again and allow it.',
+        'logged in, but ${ChatGptOAuthCredential.planScope} was not granted: '
+        'the plan cannot be used. Log in again and allow it.',
       );
     }
     // Closed to others before a token is in it.
     await file.writeAsString('');
     _chmod('600', path);
-    await file.writeAsString(signIn.encode(), flush: true);
+    await file.writeAsString(credential.encode(), flush: true);
     stdout.writeln(
-      'Signed in, client $clientId, host $hostId, written to\n  $path\n'
+      'Credential made, client $clientId, host $hostId, written to\n  $path\n'
       'Copy it to the host now, into the driver\'s StateDirectory under the\n'
       'same name, then delete this copy: the host\'s first refresh makes it '
       'stale.',
@@ -193,6 +195,6 @@ void _chmod(String mode, String path) {
 }
 
 Never _fail(String why) {
-  stderr.writeln('chat_gpt_driver_sign_in: $why');
+  stderr.writeln('chat_gpt_driver_new_credential: $why');
   exit(1);
 }

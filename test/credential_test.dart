@@ -6,28 +6,30 @@ import 'package:test/test.dart';
 import 'token_reply_for_tests.dart';
 
 Map<String, Object?> valid() => {
-  'kind': 'chatgpt-sign-in',
+  'kind': 'chatgpt-oauth',
   'client_id': 'oaiapp_abc',
   'host_id': 'urn:uuid:00000000-0000-4000-8000-000000000000',
   'access_token': 'a-secret-access-token',
   'refresh_token': 'a-secret-refresh-token',
   'expires_at': '2026-11-19T13:00:00.000Z',
   'earliest_refresh_at': '2026-11-19T12:01:00.000Z',
-  'scopes': ['openid', ChatGptSignIn.planScope],
+  'scopes': ['openid', ChatGptOAuthCredential.planScope],
 };
 
 void main() {
   test('reads back what it writes', () {
-    final signIn = Credential.parse(jsonEncode(valid())) as ChatGptSignIn;
-    final again = Credential.parse(signIn.encode()) as ChatGptSignIn;
-    expect(again.encode(), signIn.encode());
+    final credential =
+        Credential.parse(jsonEncode(valid())) as ChatGptOAuthCredential;
+    final again =
+        Credential.parse(credential.encode()) as ChatGptOAuthCredential;
+    expect(again.encode(), credential.encode());
     expect(again.canUsePlan, isTrue);
     expect(again.refreshAt, DateTime.utc(2026, 11, 19, 12, 55));
   });
 
   test('never prints a token', () {
-    final signIn = Credential.parse(jsonEncode(valid()));
-    expect('$signIn', 'a chatgpt-sign-in');
+    final credential = Credential.parse(jsonEncode(valid()));
+    expect('$credential', 'a chatgpt-oauth');
   });
 
   for (final (why, change) in <(String, void Function(Map<String, Object?>))>[
@@ -143,21 +145,25 @@ void main() {
         ),
         isA<TokenRefused>()
             .having((r) => r.code, 'code', 'refresh_token_expired')
-            .having((r) => r.signInAgain, 'signInAgain', isTrue),
+            .having(
+              (r) => r.newCredentialNeeded,
+              'newCredentialNeeded',
+              isTrue,
+            ),
       );
     });
 
-    test('a dead refresh token asks for a new sign-in', () {
+    test('a dead refresh token asks for a new credential', () {
       final reply = TokenReply.parse(
         400,
         '{"error":"refresh_token_reused","error_description":"reused"}',
       );
-      expect((reply as TokenRefused).signInAgain, isTrue);
+      expect((reply as TokenRefused).newCredentialNeeded, isTrue);
     });
 
     test('anything else does not', () {
       expect(
-        (TokenReply.parse(503, 'down') as TokenRefused).signInAgain,
+        (TokenReply.parse(503, 'down') as TokenRefused).newCredentialNeeded,
         isFalse,
       );
     });
@@ -165,7 +171,7 @@ void main() {
 
   test('no refresh is due within a minute of the reply', () {
     final now = DateTime.utc(2026, 11, 19, 12);
-    final s = signInFor(expiresIn: 0, now: now);
+    final s = credentialFor(expiresIn: 0, now: now);
     expect(s.refreshAt, now.add(const Duration(minutes: 1)));
   });
 }

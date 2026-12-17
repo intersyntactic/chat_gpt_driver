@@ -26,9 +26,9 @@ Future<void> main(List<String> args) async {
   final cam = ModelSignInName.parse('cam')!;
   final driver = await ChatGptDriver.start(
     {
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
       ),
     },
     caller: UserId.parse(

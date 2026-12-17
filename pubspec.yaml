@@ -2,13 +2,13 @@ name: is_chat_gpt_driver
 description: >-
   intersyntactic's ChatGPT driver: asks the model through a ChatGPT plan's
   Responses API, writing every byte the model sees, and holding the plan's
-  rotating sign-in so no loop or record ever sees it.
-version: 0.10.2
+  rotating credential so no loop or record ever sees it.
+version: 0.11.0
 repository: https://github.com/intersyntactic/chat_gpt_driver
 
 executables:
   chat_gpt_driver: service
-  chat_gpt_driver_sign_in: sign_in
+  chat_gpt_driver_new_credential: new_credential
 
 environment:
   sdk: ^3.14.0

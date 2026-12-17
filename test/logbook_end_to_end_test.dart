@@ -233,13 +233,13 @@ void main() {
     return proposal;
   }
 
-  /// The plans, signed in as cam, asking the fake plan.
+  /// The plans, holding cam's credential, asking the fake plan.
   ChatGptPlans plans() {
-    final signInDir = Directory('${dir.path}/signins')..createSync();
+    final credentialDir = Directory('${dir.path}/credentials')..createSync();
     return ChatGptPlans({
-      cam: SignInFile(
-        File('${signInDir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+      cam: CredentialFile(
+        File('${credentialDir.path}/cam-chatgpt'),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${chatGpt.port}/v1/responses'));

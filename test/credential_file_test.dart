@@ -9,13 +9,17 @@ import 'token_reply_for_tests.dart';
 
 final t0 = DateTime.utc(2026, 11, 19, 12);
 
-ChatGptSignIn signedIn({
+ChatGptOAuthCredential aCredential({
   String access = 'access-1',
   String refresh = 'refresh-1',
-  List<String> scopes = const [ChatGptSignIn.planScope],
+  List<String> scopes = const [ChatGptOAuthCredential.planScope],
   DateTime? at,
-}) =>
-    signInFor(access: access, refresh: refresh, scopes: scopes, now: at ?? t0);
+}) => credentialFor(
+  access: access,
+  refresh: refresh,
+  scopes: scopes,
+  now: at ?? t0,
+);
 
 Tokens tokens(String n) =>
     tokensFor(access: 'access-$n', refresh: 'refresh-$n');
@@ -29,18 +33,18 @@ void main() {
   late DateTime now;
 
   setUp(() async {
-    dir = await Directory.systemTemp.createTemp('sign-in-file');
+    dir = await Directory.systemTemp.createTemp('credential-file');
     file = File('${dir.path}/cam-chatgpt');
-    await file.writeAsString(signedIn().encode());
+    await file.writeAsString(aCredential().encode());
     now = t0;
   });
   tearDown(() => dir.delete(recursive: true));
 
   test('uses the token in hand until five minutes before expiry', () async {
     var refreshes = 0;
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (_) async {
         refreshes++;
         return tokens('2');
@@ -58,9 +62,9 @@ void main() {
   test('runs one refresh at a time: concurrent callers share it', () async {
     final gate = Completer<TokenReply>();
     final spent = <String>[];
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (s) {
         spent.add(s.refreshToken);
         return gate.future;
@@ -78,9 +82,9 @@ void main() {
   test('the next refresh spends the rotated token, not the dead one', () async {
     final spent = <String>[];
     var n = 1;
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (s) async {
         spent.add(s.refreshToken);
         return tokens('${++n}');
@@ -98,9 +102,9 @@ void main() {
     'logs a refresh once it is written, with its expiry and no token',
     () async {
       final logged = <String>[];
-      final f = SignInFile(
+      final f = CredentialFile(
         file,
-        signedIn(),
+        aCredential(),
         refresh: (_) async => tokens('2'),
         now: () => now,
         log: logged.add,
@@ -120,9 +124,9 @@ void main() {
 
   test('a refresh it cannot write still serves, and says so instead', () async {
     final logged = <String>[];
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (_) async => tokens('2'),
       now: () => now,
       log: logged.add,
@@ -134,21 +138,22 @@ void main() {
     expect(logged, [
       allOf(
         startsWith('${file.path}: refreshed but not written ('),
-        endsWith('a restart now loses this sign-in'),
+        endsWith('a restart now loses this credential'),
       ),
     ]);
   });
 
-  test('writes the rotated sign-in before its token is used', () async {
-    final f = SignInFile(
+  test('writes the rotated credential before its token is used', () async {
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (_) async => tokens('2'),
       now: () => now,
     );
     now = t0.add(const Duration(hours: 1));
     final out = await f.accessToken();
-    final onDisk = Credential.parse(await file.readAsString()) as ChatGptSignIn;
+    final onDisk =
+        Credential.parse(await file.readAsString()) as ChatGptOAuthCredential;
     expect(onDisk.refreshToken, 'refresh-2');
     expect(onDisk.accessToken, tokenOf(out));
     expect(dir.listSync().map((e) => e.uri.pathSegments.last), [
@@ -157,25 +162,25 @@ void main() {
   });
 
   // OpenAI rotated the token but its answer never arrived: the next refresh
-  // spends a dead token, hears so, and the sign-in stops there, no loop.
+  // spends a dead token, hears so, and the credential stops there, no loop.
   test('a lost refresh answer ends at one dead verdict, not a loop', () async {
     final spent = <String>[];
     final logged = <String>[];
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (s) async {
         spent.add(s.refreshToken);
         return spent.length == 1
             ? const TokenRefused(
                 'network',
                 'could not reach OpenAI',
-                signInAgain: false,
+                newCredentialNeeded: false,
               )
             : const TokenRefused(
                 'refresh_token_reused',
                 'reused',
-                signInAgain: true,
+                newCredentialNeeded: true,
               );
       },
       now: () => now,
@@ -185,32 +190,35 @@ void main() {
     expect(tokenOf(await f.accessToken()), 'access-1');
     expect(
       (await f.accessToken() as NothingRan).why,
-      startsWith('sign in again'),
+      startsWith('the credential is dead'),
     );
     for (var i = 0; i < 3; i++) {
       expect(
         (await f.accessToken() as NothingRan).why,
-        startsWith('sign in again'),
+        startsWith('the credential is dead'),
       );
     }
     expect(spent, ['refresh-1', 'refresh-1']);
     expect(logged, [
       contains(': refresh failed: '),
-      allOf(contains(': refresh refused: '), endsWith('sign in again')),
+      allOf(
+        contains(': refresh refused: '),
+        endsWith('make a new credential with chat_gpt_driver_new_credential'),
+      ),
     ]);
   });
 
-  test('a dead sign-in refuses, and is never refreshed again', () async {
+  test('a dead credential refuses, and is never refreshed again', () async {
     var refreshes = 0;
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (_) async {
         refreshes++;
         return const TokenRefused(
           'refresh_token_reused',
           'reused',
-          signInAgain: true,
+          newCredentialNeeded: true,
         );
       },
       now: () => now,
@@ -218,21 +226,21 @@ void main() {
     now = t0.add(const Duration(hours: 1));
     expect(
       (await f.accessToken() as NothingRan).why,
-      startsWith('sign in again'),
+      startsWith('the credential is dead'),
     );
     expect(
       (await f.accessToken() as NothingRan).why,
-      startsWith('sign in again'),
+      startsWith('the credential is dead'),
     );
     expect(refreshes, 1);
   });
 
   test('a failed refresh keeps the token in hand until it expires', () async {
-    final f = SignInFile(
+    final f = CredentialFile(
       file,
-      signedIn(),
+      aCredential(),
       refresh: (_) async =>
-          const TokenRefused('network', 'down', signInAgain: false),
+          const TokenRefused('network', 'down', newCredentialNeeded: false),
       now: () => now,
     );
     now = t0.add(const Duration(minutes: 58));
@@ -241,23 +249,23 @@ void main() {
     expect(await f.accessToken(), isA<NothingRan>());
   });
 
-  test('refuses a sign-in without the plan scope, never calling', () async {
-    final f = SignInFile(
+  test('refuses a credential without the plan scope, never calling', () async {
+    final f = CredentialFile(
       file,
-      signedIn(scopes: const ['openid']),
+      aCredential(scopes: const ['openid']),
       refresh: (_) => fail('refreshed'),
       now: () => now,
     );
     expect(
       (await f.accessToken() as NothingRan).why,
-      contains(ChatGptSignIn.planScope),
+      contains(ChatGptOAuthCredential.planScope),
     );
   });
 
   test('loads each file, skipping an unfinished write', () async {
     await File('${dir.path}/.cam-chatgpt.tmp').writeAsString('{');
-    final loaded = await SignInFile.load(dir);
+    final loaded = await CredentialFile.load(dir);
     expect(loaded.keys.map((k) => '$k'), ['cam-chatgpt']);
-    expect(loaded.values.single.signIn.refreshToken, 'refresh-1');
+    expect(loaded.values.single.credential.refreshToken, 'refresh-1');
   });
 }

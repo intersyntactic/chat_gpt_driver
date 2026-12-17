@@ -92,9 +92,9 @@ void main() {
     logged.clear();
     plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },
@@ -358,9 +358,9 @@ void main() {
     plans.close();
     plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },
@@ -419,9 +419,9 @@ void main() {
       await request.response.close();
     });
     plans = ChatGptPlans({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
@@ -436,9 +436,9 @@ void main() {
     final opened = <WebSocket>[];
     plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },

@@ -45,9 +45,9 @@ void main() {
     final cam = ModelSignInName.parse('cam-chatgpt')!;
     final plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },
@@ -103,9 +103,9 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final cam = ModelSignInName.parse('cam-chatgpt')!;
     final plans = ChatGptPlans({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
@@ -162,9 +162,9 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final cam = ModelSignInName.parse('cam-chatgpt')!;
     final plans = ChatGptPlans({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));

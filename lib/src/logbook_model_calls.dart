@@ -43,7 +43,7 @@ final class ModelCallToTake {
   /// The [ModelRequestFromPieces] entry that holds what is sent.
   final EntryId request;
 
-  /// The sign-in, model and effort the call goes out as.
+  /// The account, model and effort the call goes out as.
   final CallSettingsGranted granted;
 
   /// [entry] read as a model call allowed to [chatGptDriver]. Null when it is

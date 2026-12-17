@@ -29,12 +29,12 @@
 /// a unit names one way.
 ///
 /// Either way, systemd sets `STATE_DIRECTORY` from `StateDirectory=`: it
-/// holds one sign-in per file, which the driver rewrites on every refresh,
+/// holds one credential per file, which the driver rewrites on every refresh,
 /// so it must be the driver's own and closed to everyone else. With no
-/// sign-ins it will not start. On the socket only,
-/// `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS=1` lets it start anyway and refuse
+/// credentials it will not start. On the socket only,
+/// `CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS=1` lets it start anyway and refuse
 /// every call, so a rehearsal can prove the binary, sandbox and socket
-/// without ever holding a live sign-in.
+/// without ever holding a live credential.
 ///
 /// Exits 78 when it cannot start as configured, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
@@ -67,31 +67,32 @@ Future<void> main() async {
   if (stat.mode & 0x3f != 0) {
     _fail('$state is open to others (mode ${stat.modeString()}); make it 0700');
   }
-  final Map<ModelSignInName, SignInFile> signIns;
+  final Map<ModelSignInName, CredentialFile> credentials;
   try {
-    signIns = await SignInFile.load(directory, log: stdout.writeln);
+    credentials = await CredentialFile.load(directory, log: stdout.writeln);
   } on Exception catch (e) {
     _fail('$e');
   }
+  const allowNoCredentialsVariable = 'CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS';
   // wire-ok: an environment variable, read once here.
-  final allowNoSignIns = switch (env['CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS']) {
+  final allowNoCredentials = switch (env[allowNoCredentialsVariable]) {
     null => false,
     '1' => true,
-    final other => _fail('CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS is $other, not 1'),
+    final other => _fail('$allowNoCredentialsVariable is $other, not 1'),
   };
-  if (signIns.isEmpty && !allowNoSignIns) {
-    _fail('no model sign-ins in $state');
+  if (credentials.isEmpty && !allowNoCredentials) {
+    _fail('no credentials in $state');
   }
-  for (final MapEntry(key: name, value: file) in signIns.entries) {
-    if (!file.signIn.canUsePlan) {
-      _fail('$name was signed in without ${ChatGptSignIn.planScope}');
+  for (final MapEntry(key: name, value: file) in credentials.entries) {
+    if (!file.credential.canUsePlan) {
+      _fail('$name\'s credential lacks ${ChatGptOAuthCredential.planScope}');
     }
   }
   switch (env['DRIVER_NAME']) {
     case null:
-      await _serveTheSocket(env, signIns, stop);
+      await _serveTheSocket(env, credentials, stop);
     case final name when DriverName.parse(name) == chatGptDriver.name:
-      await _takeFromTheLogbook(env, signIns, stop);
+      await _takeFromTheLogbook(env, credentials, stop);
     case final name:
       _fail(
         'DRIVER_NAME is $name; this program serves only '
@@ -102,7 +103,7 @@ Future<void> main() async {
 
 Future<void> _serveTheSocket(
   Map<String, String> env,
-  Map<ModelSignInName, SignInFile> signIns,
+  Map<ModelSignInName, CredentialFile> credentials,
   Future<void> stop,
 ) async {
   final [socket, caller] = [
@@ -127,7 +128,7 @@ Future<void> _serveTheSocket(
   final ChatGptDriver driver;
   try {
     driver = await ChatGptDriver.start(
-      signIns,
+      credentials,
       caller: uid,
       socket: File(socket),
       reasoningEffort: reasoningEffort,
@@ -138,7 +139,7 @@ Future<void> _serveTheSocket(
   }
   stdout.writeln(
     'listening on $socket for $caller, '
-    'model sign-ins: ${signIns.keys.join(' ')}, '
+    'accounts: ${credentials.keys.join(' ')}, '
     'reasoning effort: ${reasoningEffort ?? 'off'}',
   );
   await stop;
@@ -148,18 +149,18 @@ Future<void> _serveTheSocket(
 
 Future<void> _takeFromTheLogbook(
   Map<String, String> env,
-  Map<ModelSignInName, SignInFile> signIns,
+  Map<ModelSignInName, CredentialFile> credentials,
   Future<void> stop,
 ) async {
   for (final name in [
     'CHAT_GPT_DRIVER_SOCKET',
     'CHAT_GPT_DRIVER_CALLER',
     'CHAT_GPT_DRIVER_REASONING_EFFORT',
-    // A driver unit with no sign-in would take live allows and end each one
+    // A driver unit with no credential would take live allows and end each one
     // with NothingRan, which the logbook keeps: a rehearsal that spends real
     // decisions. The rehearsal stays on the socket, where a refusal is a
     // reply.
-    'CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS',
+    'CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS',
   ]) {
     if (env.containsKey(name)) {
       _fail('$name is set with DRIVER_NAME; a unit names one way');
@@ -181,11 +182,11 @@ Future<void> _takeFromTheLogbook(
     subscribe: reader.subscribe,
     write: LogbookWriter(writeSocket).write,
     get: reader.get,
-    plans: ChatGptPlans(signIns, log: stdout.writeln),
+    plans: ChatGptPlans(credentials, log: stdout.writeln),
   );
   stdout.writeln(
     'taking model calls allowed to ${chatGptDriver.name} from the logbook as uid $number, '
-    'run ${run.id}, model sign-ins: ${signIns.keys.join(' ')}',
+    'run ${run.id}, accounts: ${credentials.keys.join(' ')}',
   );
   // close() waits for the calls already being made and their outcomes, so a
   // stop during a call lets it finish rather than spending it twice. run()

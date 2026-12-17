@@ -479,9 +479,9 @@ void main() {
       });
       dir = await Directory.systemTemp.createTemp('logbook-calls');
       plans = ChatGptPlans({
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
