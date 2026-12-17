@@ -157,18 +157,18 @@ packages:
     dependency: "direct dev"
     description:
       name: is_action_vocabulary
-      sha256: "69d39a073b61c3269538b953ee80b8bb16fe993e1ce37861132ff2d25ab58141"
+      sha256: "6f8d8759a1d529cea1eefecdf636a6d89f3096a3a0ba7b927b1c6afd4021f0e3"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.3.0"
   is_agent_loop_entries:
     dependency: "direct main"
     description:
       name: is_agent_loop_entries
-      sha256: b26b04a4b608f7452901757703e137a22518fb3544303212fc66f84424c318f1
+      sha256: "9dd36afb22ae7f77e0b2880fb9afc2c0efb8ce496af03366b6821b441e8c23a3"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.3.0"
   is_content_id:
     dependency: "direct main"
     description:
@@ -189,10 +189,10 @@ packages:
     dependency: "direct main"
     description:
       name: is_driver_unit_take_loop
-      sha256: "52d37563c96506ad7ef5d40f533f33471a2e81356d89b8b7769fa8c8cfba9bec"
+      sha256: "2929e0417e74459647709752a53d32c8101edf6e5f9b17e6d5a4122f8fafad07"
       url: "https://pub.dev"
     source: hosted
-    version: "0.8.0"
+    version: "0.9.0"
   is_driver_version_check:
     dependency: "direct dev"
     description:
@@ -205,34 +205,34 @@ packages:
     dependency: transitive
     description:
       name: is_file_request_vocabulary
-      sha256: "559a33d8b7170f6b4a161330c6b105028cc6eba1aaeabc173f3e47954f0ba47e"
+      sha256: "28c40e94164d616ad0da795e8ed11072f5e314abcbeb60ef5c2a36edaeee1048"
       url: "https://pub.dev"
     source: hosted
-    version: "0.8.0"
+    version: "0.9.0"
   is_flight_director_entries:
     dependency: "direct main"
     description:
       name: is_flight_director_entries
-      sha256: ff59003e05ee48aa0014114abd9fe2aa3b544758289a998ee493ec0bcc25aadb
+      sha256: "65530c29b54699a24f6d95772550e932783367a3caf1fc3c16bfe71417e7eaec"
       url: "https://pub.dev"
     source: hosted
-    version: "0.2.0"
+    version: "0.3.0"
   is_flight_rules:
     dependency: "direct dev"
     description:
       name: is_flight_rules
-      sha256: "2eeb9cf5029b08d147362f49dcdf587a49b742d5daf4833ced4c6e0c63da8db4"
+      sha256: "033966abd6f5b5337188d34787aa1c32a354eed410e421af7ead9ecc4f4cb2aa"
       url: "https://pub.dev"
     source: hosted
-    version: "0.29.0"
+    version: "0.30.0"
   is_logbook:
     dependency: "direct dev"
     description:
       name: is_logbook
-      sha256: b4d0fe5aa8474932c8a80a9ad0d641d96101f1183359615c2e75d9c75f2f162f
+      sha256: "5158e27a89277e4aeba93db9b2c88337f8e8921bebba9a9277137aaafc1c486b"
       url: "https://pub.dev"
     source: hosted
-    version: "0.17.1"
+    version: "0.17.2"
   is_logbook_client:
     dependency: "direct main"
     description:
@@ -317,10 +317,10 @@ packages:
     dependency: "direct dev"
     description:
       name: is_trajectory_os_user_vocabulary
-      sha256: "57a527b5ecd9ae8caa081e84e028fb3029aac4b50e21108591f407dfbd895483"
+      sha256: "18afb22dd4127a4a65d7d441a1c53abb6d2efa34335c359e1e31b1dafb80183f"
       url: "https://pub.dev"
     source: hosted
-    version: "0.3.0"
+    version: "0.4.0"
   is_unicode_text:
     dependency: transitive
     description:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+
+- On `is_trajectory_os_user_vocabulary` ^0.4.0 (every OS user name starts with its agency), through `is_driver_unit_take_loop` ^0.9.0, `is_flight_director_entries` ^0.3.0 and `is_agent_loop_entries` ^0.3.0; dev: `is_logbook` ^0.17.2, `is_flight_rules` ^0.30.0, `is_action_vocabulary` ^0.3.0. Only file and program drivers' names change, so this model driver's name and what it takes are unchanged.
+
 ## 0.10.1
 
 - On `is_flight_director_entries` ^0.2.0: a decision is read with `readForDriver(body, chatGptDriver)`. 0.2.0 drops the check that an allow to a suit's driver was decided on the trajectory its suit is assigned to (is_logbook 0.17.2 makes it at the take), which never applied to a model driver, so what this driver takes is unchanged.

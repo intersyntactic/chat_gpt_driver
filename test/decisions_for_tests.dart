@@ -15,7 +15,7 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, TrajectoryId;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
-    show Suit;
+    show FileDriverUser, NumberedSuit;
 import 'package:test/test.dart';
 
 /// A model driver other than the one this program serves.
@@ -23,7 +23,7 @@ final claudeCodeDriver = ModelDriver.named(
   DriverName.parse('claude-code-driver')!,
 )!;
 
-final _suit = Suit.parse('suit-1')!;
+final _suit = NumberedSuit.parse('test-suit-1')!;
 final PlaceInTrajectory _place = ProposedForTheModelCall.at(0);
 final _until = DateTime.utc(2099);
 
@@ -140,7 +140,7 @@ Decided decidedRead(RelativePath path, {required TrajectoryId trajectory}) =>
       AllowedRead.of(
         path,
         by: null,
-        driver: FileDriver(_suit),
+        driver: FileDriver(FileDriverUser.of(_suit)),
         validUntil: _until,
         reliedOn: const [],
       ),
