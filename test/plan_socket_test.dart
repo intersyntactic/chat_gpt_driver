@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
@@ -30,7 +31,7 @@ void main() {
   // Holds the context-window lookup open, which keeps a call between its
   // last event and covering its reply.
   Completer<void>? modelsHeld;
-  final cam = ModelSignInName.parse('cam-chatgpt')!;
+  final cam = Account.parse('cam-chatgpt')!;
   final model = ModelName.parse('gpt-6.1-sol')!;
 
   Map<String, Object?> completed(String id, List<Map<String, Object?>> out) => {
@@ -92,9 +93,9 @@ void main() {
     logged.clear();
     plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },
@@ -358,9 +359,9 @@ void main() {
     plans.close();
     plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },
@@ -419,9 +420,9 @@ void main() {
       await request.response.close();
     });
     plans = ChatGptPlans({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
@@ -436,9 +437,9 @@ void main() {
     final opened = <WebSocket>[];
     plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },

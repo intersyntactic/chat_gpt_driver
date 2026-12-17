@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -13,7 +14,7 @@ import 'package:test/test.dart';
 import 'start_driver.dart';
 import 'token_reply_for_tests.dart';
 
-final cam = ModelSignInName.parse('cam-chatgpt')!;
+final cam = Account.parse('cam-chatgpt')!;
 final gpt = ModelName.parse('gpt-6.1-sol')!;
 
 /// A version 8 UUID, the form of a prompt cache key.
@@ -33,7 +34,7 @@ final hiRequest = ModelRequest(
 void main() {
   late HttpServer server;
   late Directory dir;
-  late Map<ModelSignInName, SignInFile> signIns;
+  late Map<Account, CredentialFile> credentials;
   late Uri endpoint;
   late File socket;
   final seen = <Seen>[];
@@ -96,16 +97,19 @@ void main() {
       await request.response.close();
     });
     dir = await Directory.systemTemp.createTemp('driver');
-    final signIn = signInFor(access: 'the-access-token', now: DateTime.now());
-    signIns = {
-      cam: SignInFile(
+    final credential = credentialFor(
+      access: 'the-access-token',
+      now: DateTime.now(),
+    );
+    credentials = {
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signIn,
+        credential,
         refresh: (_) => fail('refreshed'),
       ),
     };
     endpoint = Uri.parse('http://127.0.0.1:${server.port}/v1/responses');
-    socket = await startDriver(signIns, endpoint: endpoint);
+    socket = await startDriver(credentials, endpoint: endpoint);
   });
   tearDown(() async {
     await server.close(force: true);
@@ -122,16 +126,16 @@ void main() {
     ],
   };
 
-  /// Asks over the socket as [signIn] for [model], cam for gpt by default.
+  /// Asks over the socket as [account] for [model], cam for gpt by default.
   Future<(Outcome<ModelOutput>, List<String>)> ask(
     String request, {
-    ModelSignInName? signIn,
+    Account? account,
     ModelName? model,
     String systemPrompt = 'You are Cam.',
   }) async {
     final (out, reported) = await callOverSocket(
       socket,
-      signIn ?? cam,
+      account ?? cam,
       model ?? gpt,
       systemPrompt,
       request,
@@ -141,9 +145,9 @@ void main() {
 
   test('a failure before sending is NothingRan, and nothing is sent', () async {
     final throwing = await startDriver({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/throwing-chatgpt'),
-        signInFor(now: DateTime.now()),
+        credentialFor(now: DateTime.now()),
         refresh: (_) => throw Exception('refresh failed'),
         // A day on, so a refresh is due.
         now: () => DateTime.now().add(const Duration(days: 1)),
@@ -351,7 +355,7 @@ void main() {
     final lines = (await rawCall(
       socket,
       jsonEncode({
-        'signIn': 'cam-chatgpt',
+        'account': 'cam-chatgpt',
         'model': 'gpt-6.1-sol',
         'systemPrompt': '',
         'request': hiRequest,
@@ -429,7 +433,7 @@ void main() {
   test('logs how much of each whole call was reasoning', () async {
     final logged = <String>[];
     final logging = await startDriver(
-      signIns,
+      credentials,
       endpoint: endpoint,
       log: logged.add,
     );
@@ -480,7 +484,7 @@ void main() {
   );
 
   test(
-    'reads the models once per sign-in, and again for a model not listed',
+    'reads the models once per account, and again for a model not listed',
     () async {
       answer = (200, sse([completed('OK', usage)]));
       await ask(hiRequest);
@@ -618,12 +622,12 @@ void main() {
     expect(seen, isEmpty);
   });
 
-  test('refuses a sign-in it does not hold', () async {
+  test('refuses an account it holds no credential for', () async {
     final (out, _) = await ask(
       hiRequest,
-      signIn: ModelSignInName.parse('someone-else'),
+      account: Account.parse('someone-else'),
     );
-    expect((out as NothingRan).why, 'no model sign-in someone-else');
+    expect((out as NothingRan).why, 'no credential for someone-else');
   });
 
   test('a 5xx stopped partway too', () async {
@@ -1064,7 +1068,7 @@ void main() {
     test('asks for the effort it was started with, after include, the same '
         'bytes each time', () async {
       final reasoned = await startDriver(
-        signIns,
+        credentials,
         endpoint: endpoint,
         reasoningEffort: Effort.medium,
       );
@@ -1091,7 +1095,7 @@ void main() {
       expect(
         await rawCall(socket, '{}'),
         '{"kind":"finished","outcome":{"kind":"nothingRan",'
-        '"why":"not a call: `signIn` is not a model sign-in"}}',
+        '"why":"not a call: `account` is not an account"}}',
       );
       expect(seen, isEmpty);
     });
@@ -1100,7 +1104,7 @@ void main() {
       expect(
         await rawCall(
           socket,
-          '{"signIn":"cam","model":"m","systemPrompt":"","request":"x",'
+          '{"account":"cam","model":"m","systemPrompt":"","request":"x",'
           '"extra":1}',
         ),
         contains('not a call: '),
@@ -1108,13 +1112,13 @@ void main() {
       expect(seen, isEmpty);
     });
 
-    test('refuses a sign-in that is not a name', () async {
+    test('refuses an account that is not a name', () async {
       expect(
         await rawCall(
           socket,
-          '{"signIn":"Nick!","model":"m","systemPrompt":"","request":"x"}',
+          '{"account":"Nick!","model":"m","systemPrompt":"","request":"x"}',
         ),
-        contains('not a call: `signIn` is not a model sign-in'),
+        contains('not a call: `account` is not an account'),
       );
       expect(seen, isEmpty);
     });
@@ -1123,7 +1127,7 @@ void main() {
       expect(
         await rawCall(
           socket,
-          '{"signIn":"chatgpt","signIn":"other","model":"m",'
+          '{"account":"chatgpt","account":"other","model":"m",'
           '"systemPrompt":"","request":"x"}',
         ),
         contains('not a call: a key named twice in one object'),
@@ -1153,7 +1157,7 @@ void main() {
     test('closes on any other user, unanswered, and logs who', () async {
       final logged = <String>[];
       final other = await startDriver(
-        signIns,
+        credentials,
         endpoint: endpoint,
         caller: UserId.parse(me.number + 1),
         log: logged.add,
@@ -1191,7 +1195,7 @@ void main() {
       test('closes on $what, unanswered, and logs why', () async {
         final logged = <String>[];
         final faked = await startDriver(
-          signIns,
+          credentials,
           endpoint: endpoint,
           socketUserReader: reader,
           log: logged.add,
@@ -1211,7 +1215,7 @@ void main() {
     test('asks for its caller as a faked kernel reports it', () async {
       answer = (200, sse([completed('OK', usage)]));
       final faked = await startDriver(
-        signIns,
+        credentials,
         endpoint: endpoint,
         socketUserReader: SocketUserReader(
           kernel: Kernel.linux,
@@ -1227,7 +1231,7 @@ void main() {
 
     test('will not start over a socket something listens on', () async {
       expect(
-        () => ChatGptDriver.start(signIns, caller: me, socket: socket),
+        () => ChatGptDriver.start(credentials, caller: me, socket: socket),
         throwsStateError,
       );
     });

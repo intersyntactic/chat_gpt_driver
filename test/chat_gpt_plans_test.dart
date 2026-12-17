@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -42,12 +43,12 @@ void main() {
     });
     final dir = await Directory.systemTemp.createTemp('plans');
     addTearDown(() => dir.delete(recursive: true));
-    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final cam = Account.parse('cam-chatgpt')!;
     final plans = ChatGptPlans(
       {
-        cam: SignInFile(
+        cam: CredentialFile(
           File('${dir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
+          credentialFor(access: 'the-access-token', now: DateTime.now()),
           refresh: (_) => fail('refreshed'),
         ),
       },
@@ -101,11 +102,11 @@ void main() {
     });
     final dir = await Directory.systemTemp.createTemp('plans');
     addTearDown(() => dir.delete(recursive: true));
-    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final cam = Account.parse('cam-chatgpt')!;
     final plans = ChatGptPlans({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));
@@ -160,11 +161,11 @@ void main() {
     });
     final dir = await Directory.systemTemp.createTemp('plans');
     addTearDown(() => dir.delete(recursive: true));
-    final cam = ModelSignInName.parse('cam-chatgpt')!;
+    final cam = Account.parse('cam-chatgpt')!;
     final plans = ChatGptPlans({
-      cam: SignInFile(
+      cam: CredentialFile(
         File('${dir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${server.port}/v1/responses'));

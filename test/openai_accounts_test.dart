@@ -21,7 +21,7 @@ void main() {
       reply,
       isA<TokenRefused>()
           .having((r) => r.code, 'code', 'unreadable')
-          .having((r) => r.signInAgain, 'signInAgain', false),
+          .having((r) => r.newCredentialNeeded, 'newCredentialNeeded', false),
     );
   });
 }

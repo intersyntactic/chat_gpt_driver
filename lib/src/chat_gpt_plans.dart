@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -14,9 +15,9 @@ import 'plan_usage_headers.dart';
 import 'prompt_cache_key.dart';
 import 'responses_event.dart';
 import 'responses_request.dart';
-import 'sign_in_file.dart';
+import 'credential_file.dart';
 
-/// Asks the model through ChatGPT plans, signed in as the sign-in the call
+/// Asks the model through ChatGPT plans, holding the credential of the account the call
 /// names: over a WebSocket kept per conversation ([PlanSocket]), so a later
 /// turn can reuse the cache, or one streamed POST when no socket is free or
 /// none opens. Whoever handed it the call, the socket or the logbook, it
@@ -28,7 +29,7 @@ import 'sign_in_file.dart';
 /// the one decided. A reply that calls tools is a [ProposedToolCalls]:
 /// nothing here runs a tool.
 final class ChatGptPlans {
-  /// Asks as the sign-ins in [signIns] at [endpoint], the Responses API by
+  /// Asks with the credentials in [credentials] at [endpoint], the Responses API by
   /// default, always reached directly, never through a proxy. [limit] is
   /// how long one call may run. [log] gets a failed call's status,
   /// unreadable events, how each call went and each whole call's reasoning
@@ -37,18 +38,18 @@ final class ChatGptPlans {
   /// [connectSocket], and close once idle for [socketIdle] or 55 minutes
   /// after opening; with [sockets] false every call is a POST.
   ChatGptPlans(
-    Map<ModelSignInName, SignInFile> signIns, {
+    Map<Account, CredentialFile> credentials, {
     Uri? endpoint,
     this.limit = const Duration(minutes: 10),
     void Function(String line)? log,
     this._sockets = true,
     this._connectSocket = connectDirectly,
     this._socketIdle = const Duration(minutes: 10),
-  }) : _signIns = Map.unmodifiable(signIns),
+  }) : _credentials = Map.unmodifiable(credentials),
        _endpoint = endpoint ?? Uri.parse('https://api.openai.com/v1/responses'),
        _log = log ?? _silent;
 
-  final Map<ModelSignInName, SignInFile> _signIns;
+  final Map<Account, CredentialFile> _credentials;
   final Uri _endpoint;
   final bool _sockets;
   final ConnectsSocket _connectSocket;
@@ -58,19 +59,16 @@ final class ChatGptPlans {
   /// 60 minutes.
   static const _socketLife = Duration(minutes: 55);
 
-  /// Each conversation's socket while no call holds it, by the sign-in it
+  /// Each conversation's socket while no call holds it, by the account it
   /// was opened as. A call takes its socket out and puts it back once the
   /// reply is covered, so no socket in here is mid-call. Each waits with
   /// the timer that closes it when no call takes it in time.
   final _free =
-      <
-        (ModelSignInName, PromptCacheKey),
-        ({PlanSocket socket, Timer closes})
-      >{};
+      <(Account, PromptCacheKey), ({PlanSocket socket, Timer closes})>{};
 
   /// The conversations whose socket a call holds or is opening: a second
   /// call for one of them goes over HTTP.
-  final _claimed = <(ModelSignInName, PromptCacheKey)>{};
+  final _claimed = <(Account, PromptCacheKey)>{};
 
   /// The sockets calls hold, so [close] reaches them too.
   final _held = <PlanSocket>{};
@@ -91,18 +89,18 @@ final class ChatGptPlans {
     _held.clear();
   }
 
-  /// Takes [key]'s socket as [signIn] for one call, opening one if there is
+  /// Takes [key]'s socket as [account] for one call, opening one if there is
   /// none; null when another call holds it or none opens, and the call goes
   /// as a POST. The claim is made before any await, so two calls cannot
   /// take one socket. Every socket taken goes to [_putBack].
   Future<PlanSocket?> _take(
-    ModelSignInName signIn,
+    Account account,
     PromptCacheKey key,
     AccessToken token,
     String call,
   ) async {
     if (!_sockets || _shut) return null;
-    final slot = (signIn, key);
+    final slot = (account, key);
     if (!_claimed.add(slot)) {
       _log('$call: its socket is mid-call, so over HTTP');
       return null;
@@ -127,15 +125,15 @@ final class ChatGptPlans {
     return opened;
   }
 
-  /// Ends [socket]'s call: back in the pool for [signIn] and [key] when
+  /// Ends [socket]'s call: back in the pool for [account] and [key] when
   /// [reusable] (its last event read), closed otherwise.
   void _putBack(
-    ModelSignInName signIn,
+    Account account,
     PromptCacheKey key,
     PlanSocket socket, {
     required bool reusable,
   }) {
-    final slot = (signIn, key);
+    final slot = (account, key);
     _claimed.remove(slot);
     _held.remove(socket);
     final lifeLeft = _socketLife - DateTime.now().difference(socket.opened);
@@ -157,7 +155,7 @@ final class ChatGptPlans {
 
   static void _silent(String _) {}
 
-  /// Asks [model] as [signIn], with [systemPrompt] and [request], at
+  /// Asks [model] as [account], with [systemPrompt] and [request], at
   /// [effort] (none sent when null). [report]
   /// gets each piece of the reply as it streams.
   ///
@@ -166,15 +164,15 @@ final class ChatGptPlans {
   /// [StoppedPartway], whatever the status: the conversation may have
   /// reached OpenAI, and the plan's allowance may be spent.
   Future<Outcome<ModelOutput>> ask(
-    ModelSignInName signIn,
+    Account account,
     ModelName model,
     String systemPrompt,
     ModelRequest request, {
     required Effort? effort,
     void Function(ModelTextArriving piece) report = _dropPiece,
   }) async {
-    final file = _signIns[signIn];
-    if (file == null) return NothingRan('no model sign-in $signIn');
+    final file = _credentials[account];
+    if (file == null) return NothingRan('no credential for $account');
     final ({String body, PromptCacheKey key}) built;
     final AccessToken token;
     try {
@@ -183,17 +181,17 @@ final class ChatGptPlans {
         case Ran(:final output):
           token = output;
         case NothingRan(:final why) || StoppedPartway(:final why):
-          return NothingRan('$signIn: $why');
+          return NothingRan('$account: $why');
       }
     } on FormatException catch (e) {
       return NothingRan(e.message);
     } on Exception catch (e) {
-      _log('$signIn $model: before sending: ${e.runtimeType}');
-      return NothingRan('$signIn: failed before sending: ${e.runtimeType}');
+      _log('$account $model: before sending: ${e.runtimeType}');
+      return NothingRan('$account: failed before sending: ${e.runtimeType}');
     }
-    final call = '$signIn $model';
+    final call = '$account $model';
     final started = Stopwatch()..start();
-    final taken = await _take(signIn, built.key, token, call);
+    final taken = await _take(account, built.key, token, call);
     // Closed while no call held it, or while opening: nothing is sent on it.
     final socket = taken != null && !taken.closed ? taken : null;
     var reusable = false;
@@ -202,7 +200,7 @@ final class ChatGptPlans {
     // cannot cut it off; it never throws an Exception. It is awaited only
     // once the reply is whole, outside [limit], so a slow lookup can't turn
     // a reply already in hand into a timeout; it bounds itself.
-    final contextWindow = _contextWindow(signIn, model, token);
+    final contextWindow = _contextWindow(account, model, token);
     try {
       final (:read, :sent) = switch (socket) {
         null => (read: _overHttp(http, token, built, report, call), sent: null),
@@ -228,7 +226,7 @@ final class ChatGptPlans {
         done: null,
       );
     } on IOException catch (e) {
-      _log('$signIn $model: $e');
+      _log('$account $model: $e');
       return StoppedPartway(
         why: 'lost ChatGPT mid-call: ${e.runtimeType}',
         done: null,
@@ -236,13 +234,13 @@ final class ChatGptPlans {
     } on FormatException {
       // Every JSON read in the call handles its own; this is a body that is
       // not UTF-8.
-      _log('$signIn $model: a reply that is not UTF-8');
+      _log('$account $model: a reply that is not UTF-8');
       return const StoppedPartway(
         why: 'chatgpt: a reply that is not UTF-8',
         done: null,
       );
     } on Exception catch (e) {
-      _log('$signIn $model: ${e.runtimeType}');
+      _log('$account $model: ${e.runtimeType}');
       return StoppedPartway(
         why: 'chatgpt: the driver failed: ${e.runtimeType}',
         done: null,
@@ -252,7 +250,7 @@ final class ChatGptPlans {
       // A socket whose call ended before its last event holds a reply no
       // one reads, so it is closed rather than put back.
       if (taken != null) {
-        _putBack(signIn, built.key, taken, reusable: reusable);
+        _putBack(account, built.key, taken, reusable: reusable);
       }
     }
   }
@@ -279,16 +277,16 @@ final class ChatGptPlans {
       };
 
   /// The plan's `context_window` for [model], from `GET /models` beside the
-  /// endpoint: read once per sign-in and kept, and read again for a model
+  /// endpoint: read once per account and kept, and read again for a model
   /// not yet seen. Null when the plan does not list it or cannot be
   /// reached, never a guess. Its client is its own and closed only once it
   /// is done, since the call beside it can end first.
   Future<int?> _contextWindow(
-    ModelSignInName signIn,
+    Account account,
     ModelName model,
     AccessToken token,
   ) async {
-    if (_windows[signIn]?[model.value] case final known?) return known;
+    if (_windows[account]?[model.value] case final known?) return known;
     final http = directHttpClient();
     try {
       final request = await http
@@ -304,12 +302,12 @@ final class ChatGptPlans {
           .join()
           .timeout(_modelsLimit);
       if (response.statusCode != 200) {
-        _log('$signIn: models: HTTP ${response.statusCode}');
+        _log('$account: models: HTTP ${response.statusCode}');
         return null;
       }
       final models = decodeResponse(text)?.valueOrNull('models').looseList;
       if (models == null) {
-        _log('$signIn: models: no list of models in the reply');
+        _log('$account: models: no list of models in the reply');
         return null;
       }
       final windows = <String, int>{
@@ -322,24 +320,24 @@ final class ChatGptPlans {
                 case (final slug?, final window?))
               slug: window,
       };
-      _windows[signIn] = windows;
+      _windows[account] = windows;
       return windows[model.value];
     } on IOException catch (e) {
-      _log('$signIn: models: ${e.runtimeType}');
+      _log('$account: models: ${e.runtimeType}');
     } on TimeoutException {
-      _log('$signIn: models: no answer in ${_modelsLimit.inSeconds}s');
+      _log('$account: models: no answer in ${_modelsLimit.inSeconds}s');
     } on FormatException catch (e) {
-      _log('$signIn: models: not JSON the driver reads: ${e.message}');
+      _log('$account: models: not JSON the driver reads: ${e.message}');
     } on Exception catch (e) {
-      _log('$signIn: models: ${e.runtimeType}');
+      _log('$account: models: ${e.runtimeType}');
     } finally {
       http.close(force: true);
     }
     return null;
   }
 
-  /// Each sign-in's models' context windows, by slug.
-  final _windows = <ModelSignInName, Map<String, int>>{};
+  /// Each account's models' context windows, by slug.
+  final _windows = <Account, Map<String, int>>{};
 
   static const _modelsLimit = Duration(seconds: 15);
 

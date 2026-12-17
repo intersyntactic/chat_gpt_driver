@@ -20,8 +20,9 @@ dart pub global activate is_chat_gpt_driver
 
 That puts two commands on your PATH (in `~/.pub-cache/bin`):
 
-- `chat_gpt_driver_sign_in <name>` signs a ChatGPT plan in once and writes
-  its sign-in file ([Sign-ins](#sign-ins), [Signing a host in](#signing-a-host-in)).
+- `chat_gpt_driver_new_credential <account>` logs in to a ChatGPT plan once and
+  writes the credential file ([Credentials](#credentials),
+  [A credential for a host](#a-credential-for-a-host)).
 - `chat_gpt_driver` runs the service. It reads `CHAT_GPT_DRIVER_SOCKET`,
   `CHAT_GPT_DRIVER_CALLER` and `STATE_DIRECTORY` from the environment
   ([Running as its own service](#running-as-its-own-service)).
@@ -114,7 +115,7 @@ that isn't a list of items) is `NothingRan` without calling.
   is `cached_tokens`, `cacheCreation` is `cache_write_tokens` (null when
   absent) and `context` adds back up to `input_tokens`. `contextWindow` is
   the model's `context_window` from the plan's `GET /v1/models`, read
-  beside the first call on each sign-in, kept, and read again for a model
+  beside the first call on each account, kept, and read again for a model
   the list did not name. It is null when the list cannot be read or does
   not name the model, never a guess. The plan also lists a larger
   `max_context_window` behind an experimental setting; the smaller one is
@@ -129,37 +130,38 @@ conversation, which also keeps each call on one server. The cache key
 asks for the same thing over HTTP. Port the WebSocket only if cached
 tokens stay low with the key sent.
 
-## Sign-ins
+## Credentials
 
-A sign-in is OAuth with PKCE, and its refresh token **rotates on every
-refresh and the old one dies**. So a sign-in is state, not a fixed secret:
+A credential is the tokens from "Sign in with ChatGPT", OAuth with PKCE, and
+its refresh token **rotates on every refresh and the old one dies**. So a
+credential is state, not a fixed secret:
 
 - **Each in its own file**, in a directory the driver's user owns and
   writes: systemd's `StateDirectory=`, never `LoadCredential=` (read-only).
-  The file is named for the model sign-in. The service refuses to start
+  The file is named for the account. The service refuses to start
   when the directory is open to group or others.
-- **Written before use.** A refresh writes the new sign-in to a temporary
+- **Written before use.** A refresh writes the new credential to a temporary
   file beside the old and renames it over, then uses the new access token.
 - **One refresh at a time.** Calls that find a refresh due all wait on the
   same one; two at once would spend the same refresh token and the second
-  would kill the sign-in. `test/sign_in_file_test.dart` pins this.
+  would kill the credential. `test/credential_file_test.dart` pins this.
 - **When**: five minutes before the access token expires, never before the
   reply's `earliest_refresh_at`, never within a minute of the last.
-- **A dead sign-in** (`refresh_token_reused`, `invalid_grant` and the like)
-  refuses every call until it is signed in again. A refresh that fails
+- **A dead credential** (`refresh_token_reused`, `invalid_grant` and the like)
+  refuses every call until a new one replaces it. A refresh that fails
   otherwise keeps using the token in hand until it expires.
 - **In the log**, each refresh leaves exactly one line, never a token:
   `<file>: refreshed, good until <expires_at>`, or `<file>: refreshed but
-  not written (…); a restart now loses this sign-in`, or `<file>: refresh
-  refused: …; sign in again`, or `<file>: refresh failed: …`.
-- **No token is ever printed**: `toString()` is `a chatgpt-sign-in` or `an
+  not written (…); a restart now loses this credential`, or `<file>: refresh
+  refused: …; make a new credential with chat_gpt_driver_new_credential`, or `<file>: refresh failed: …`.
+- **No token is ever printed**: `toString()` is `a chatgpt-oauth` or `an
   access token`, and logs carry status codes, never bodies with tokens.
 
 A file is:
 
 ```json
 {
-  "kind": "chatgpt-sign-in",
+  "kind": "chatgpt-oauth",
   "client_id": "oaiapp_…",
   "host_id": "urn:uuid:…",
   "access_token": "…",
@@ -171,32 +173,32 @@ A file is:
 }
 ```
 
-A sign-in without `chatgpt.tokens.use.direct` is identity only and cannot
+A credential without `chatgpt.tokens.use.direct` is identity only and cannot
 spend the plan; the service will not start with one.
 
-### Signing a host in
+### A credential for a host
 
 The OAuth redirect reaches `127.0.0.1` on the computer with the browser,
-not the host, so sign in on a laptop and copy the file over
+not the host, so log in on a laptop and copy the file over
 ([OpenAI's self-hosted VM guide](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms)):
 
 ```
-chat_gpt_driver_sign_in cam-chatgpt
+chat_gpt_driver_new_credential cam-chatgpt
 scp ~/.config/intersyntactic/chat-gpt-driver/cam-chatgpt \
   host:/var/lib/intersyntactic-chat-gpt-driver/cam-chatgpt
 rm ~/.config/intersyntactic/chat-gpt-driver/cam-chatgpt
 ```
 
-`sign_in` takes the model sign-in's name, never a path, and always writes
+`chat_gpt_driver_new_credential` takes the account, never a path, and always writes
 to `~/.config/intersyntactic/chat-gpt-driver/` (mode 0700), outside any
-checkout, so a sign-in can't be committed by accident.
+checkout, so a credential can't be committed by accident.
 
-Each host gets **its own sign-in**: a new client registration and a fresh
+Each host gets **its own credential**: a new client registration and a fresh
 `ext_agent_host_id`, never a copy of another app's. Two holders of one
-sign-in rotate each other's refresh token away. The host refreshes it from
+credential rotate each other's refresh token away. The host refreshes it from
 then on, so the laptop's copy is stale at the host's first refresh. A host
-whose sign-in has died is signed in again with `--again <file>`, which
-keeps its client and host id.
+whose credential has died gets a new one with `--again`, which keeps its
+client and host id.
 
 ## Running as its own service
 
@@ -207,7 +209,7 @@ CHAT_GPT_DRIVER_SOCKET=/run/intersyntactic-chat-gpt-driver/chat-gpt-driver.sock 
 ```
 
 The unit needs `StateDirectory=intersyntactic-chat-gpt-driver` with
-`StateDirectoryMode=0700`, which keeps the sign-ins from everyone else
+`StateDirectoryMode=0700`, which keeps the credentials from everyone else
 whatever their files' modes. The flight director, whose user is
 `airlock`, reaches the socket through
 `Group=`, a callers group it joins, with
@@ -221,10 +223,10 @@ The driver connects to OpenAI itself and never through a proxy: `http_proxy`,
 settles the route, not who is on it: a network that intercepts TLS with a
 certificate authority this host trusts could still read the traffic.
 
-At start it loads the sign-ins and prints one line:
+At start it loads the credentials and prints one line:
 
 ```
-listening on <socket> for <caller>, model sign-ins: <names>, reasoning effort: <effort>
+listening on <socket> for <caller>, accounts: <names>, reasoning effort: <effort>
 ```
 
 `CHAT_GPT_DRIVER_REASONING_EFFORT` sets how hard the model reasons on a
@@ -233,9 +235,9 @@ send no `reasoning` field. With none sent, the plan's model may not reason
 at all. Each whole call logs how much of its output was reasoning.
 
 Any configuration it cannot start with exits 78, including a state
-directory with no sign-ins. `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS=1` lets it
+directory with no credentials. `CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS=1` lets it
 start with none, listening and refusing every call: for a rehearsal that
-proves the binary, sandbox and socket without a live sign-in, never for the
+proves the binary, sandbox and socket without a live credential, never for the
 live unit. SIGTERM and SIGINT close it cleanly.
 
 The service reads who is calling from the socket as the kernel reports it
@@ -244,7 +246,7 @@ writes one call as JSON and closes its side; the service answers one JSON
 line per message and closes:
 
 ```
-→ {"signIn":"cam-chatgpt","model":"gpt-6.1-sol","systemPrompt":"…","request":"{\"tools\":[],\"items\":[{\"kind\":\"user\",\"text\":\"Hi\"}]}"}
+→ {"account":"cam-chatgpt","model":"gpt-6.1-sol","systemPrompt":"…","request":"{\"tools\":[],\"items\":[{\"kind\":\"user\",\"text\":\"Hi\"}]}"}
 ← {"kind":"reported","progress":{"kind":"modelTextArriving","text":"…"}}   (any number)
 ← {"kind":"finished","outcome":{"kind":"ran","output":<the ModelOutput>}}
 ← {"kind":"finished","outcome":{"kind":"nothingRan","why":"…"}}
@@ -254,7 +256,7 @@ line per message and closes:
 `{}` is a probe that never reaches the model:
 
 ```
-← {"kind":"finished","outcome":{"kind":"nothingRan","why":"not a call: `signIn` is not a string"}}
+← {"kind":"finished","outcome":{"kind":"nothingRan","why":"not a call: `account` is not an account"}}
 ```
 
 The package holds no client for this wire: each caller, the flight director

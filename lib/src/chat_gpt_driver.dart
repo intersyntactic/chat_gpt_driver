@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:checked_json/checked_json.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show unencodableAfterRunning, unencodableNothingRan;
@@ -12,7 +13,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 import 'chat_gpt_plans.dart';
-import 'sign_in_file.dart';
+import 'credential_file.dart';
 import 'socket_answer.dart';
 
 /// The ChatGPT driver as a service on a Unix socket, for the flight director.s user
@@ -20,14 +21,14 @@ import 'socket_answer.dart';
 ///
 /// A caller connects, writes one call as JSON and closes its side:
 ///
-///     {"signIn":"…","model":"…","systemPrompt":"…","request":"…"}
+///     {"account":"…","model":"…","systemPrompt":"…","request":"…"}
 ///
 /// The driver answers one JSON line per message and closes: any number of
 /// `{"kind":"reported","progress":…}` while the reply streams, then one
 /// `{"kind":"finished","outcome":…}`, the `Outcome<ModelOutput>`
 /// ([SocketAnswerLine]). Who is calling is read from the socket as the
 /// kernel reports it, never from the call. It runs as its own user, so a
-/// sign-in's tokens are readable and writable by this process and no other.
+/// credential's tokens are readable and writable by this process and no other.
 final class ChatGptDriver {
   ChatGptDriver._(
     this._plans,
@@ -39,13 +40,13 @@ final class ChatGptDriver {
   );
 
   /// Listens on [socket] for the user [caller] alone, asking the model as
-  /// the sign-ins in [signIns] at [endpoint], as [ChatGptPlans] does.
+  /// the credentials in [credentials] at [endpoint], as [ChatGptPlans] does.
   /// [limit] is how long one call may run; [reasoningEffort], when given,
   /// is asked of every `{tools, items}` call; [socketUserReader] reads each
   /// caller's user from the kernel, the running kernel's by default. A
   /// socket file nothing listens on is replaced.
   static Future<ChatGptDriver> start(
-    Map<ModelSignInName, SignInFile> signIns, {
+    Map<Account, CredentialFile> credentials, {
     required UserId caller,
     required File socket,
     Uri? endpoint,
@@ -55,7 +56,7 @@ final class ChatGptDriver {
     SocketUserReader? socketUserReader,
   }) async {
     final driver = ChatGptDriver._(
-      ChatGptPlans(signIns, endpoint: endpoint, limit: limit, log: log),
+      ChatGptPlans(credentials, endpoint: endpoint, limit: limit, log: log),
       reasoningEffort,
       log ?? _silent,
       SocketUserCheck.only(caller, reader: socketUserReader),
@@ -153,7 +154,7 @@ final class ChatGptDriver {
         return;
       }
       final outcome = await _plans.ask(
-        call.signIn,
+        call.account,
         call.model,
         call.systemPrompt,
         request,

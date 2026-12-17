@@ -22,14 +22,14 @@ Tokens tokensFor({
   final TokenRefused refused => throw StateError('$refused'),
 };
 
-/// A sign-in to the plan made from [tokensFor] at [now].
-ChatGptSignIn signInFor({
+/// A credential for the plan made from [tokensFor] at [now].
+ChatGptOAuthCredential credentialFor({
   String access = 'a',
   String refresh = 'r',
   num expiresIn = 3600,
-  List<String> scopes = const [ChatGptSignIn.planScope],
+  List<String> scopes = const [ChatGptOAuthCredential.planScope],
   required DateTime now,
-}) => ChatGptSignIn.fromTokens(
+}) => ChatGptOAuthCredential.fromTokens(
   tokensFor(access: access, refresh: refresh, expiresIn: expiresIn),
   clientId: 'oaiapp_test',
   hostId: 'h',

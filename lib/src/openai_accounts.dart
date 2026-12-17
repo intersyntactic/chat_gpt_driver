@@ -7,12 +7,12 @@ import 'few_words.dart';
 import 'loose_fields.dart';
 import 'responses_event.dart';
 
-/// OpenAI's sign-in server, where a code or a refresh token becomes tokens.
+/// OpenAI's token server, where a code or a refresh token becomes tokens.
 final openAiTokenEndpoint = Uri.parse(
   'https://auth.openai.com/api/accounts/oauth/token',
 );
 
-/// The API a sign-in's access token is for.
+/// The API a credential's access token is for.
 const openAiResource = 'https://api.openai.com/v1';
 
 /// OpenAI's answer to a token request, read once.
@@ -38,7 +38,7 @@ sealed class TokenReply {
       return TokenRefused(
         code,
         _words(description),
-        signInAgain: _deadRefresh.contains(code),
+        newCredentialNeeded: _deadRefresh.contains(code),
       );
     }
     return switch ((
@@ -62,14 +62,14 @@ sealed class TokenReply {
       _ => const TokenRefused(
         'token_response',
         'the reply had no access or refresh token',
-        signInAgain: false,
+        newCredentialNeeded: false,
       ),
     };
   }
 
   static bool _usable(String token) => token.isNotEmpty && !token.contains('�');
 
-  /// Refresh-token errors that mean only a new sign-in helps.
+  /// Refresh-token errors that mean only a new credential helps.
   static const _deadRefresh = {
     'invalid_grant',
     'invalid_refresh_token',
@@ -120,21 +120,25 @@ final class Tokens extends TokenReply {
   String toString() => 'tokens';
 }
 
-/// No tokens, because of [code]. [signInAgain] is true when the sign-in is
+/// No tokens, because of [code]. [newCredentialNeeded] is true when the credential is
 /// dead and only a new one in the browser helps.
 final class TokenRefused extends TokenReply {
-  const TokenRefused(this.code, this.description, {required this.signInAgain});
+  const TokenRefused(
+    this.code,
+    this.description, {
+    required this.newCredentialNeeded,
+  });
 
   final String code;
   final String description;
-  final bool signInAgain;
+  final bool newCredentialNeeded;
 
   @override
   String toString() => '$description ($code)';
 }
 
 /// Posts [form], form-encoded, straight to [endpoint]. A network failure is
-/// a [TokenRefused] that does not ask for a new sign-in.
+/// a [TokenRefused] that does not ask for a new credential.
 Future<TokenReply> requestTokens(
   Map<String, String> form, {
   Uri? endpoint,
@@ -158,19 +162,19 @@ Future<TokenReply> requestTokens(
     return TokenRefused(
       'network',
       'could not reach OpenAI: ${e.runtimeType}',
-      signInAgain: false,
+      newCredentialNeeded: false,
     );
   } on TimeoutException {
     return const TokenRefused(
       'network',
       'OpenAI did not answer in time',
-      signInAgain: false,
+      newCredentialNeeded: false,
     );
   } on FormatException {
     return const TokenRefused(
       'unreadable',
       'OpenAI answered with bytes that are not UTF-8',
-      signInAgain: false,
+      newCredentialNeeded: false,
     );
   } finally {
     http.close(force: true);

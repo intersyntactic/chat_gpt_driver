@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
@@ -27,7 +28,7 @@ Future<File> freshSocket() async {
 /// gets null.
 Future<(Outcome<ModelOutput>?, List<ModelTextArriving>)> callOverSocket(
   File socket,
-  ModelSignInName signIn,
+  Account account,
   ModelName model,
   String systemPrompt,
   String request,
@@ -42,7 +43,7 @@ Future<(Outcome<ModelOutput>?, List<ModelTextArriving>)> callOverSocket(
       utf8.encode(
         jsonEncode(
           ModelCall(
-            signIn: signIn,
+            account: account,
             model: model,
             systemPrompt: systemPrompt,
             request: request,
@@ -81,7 +82,7 @@ Future<String> rawCall(File socket, String call) async {
 /// unless [caller] says otherwise, closed when the test ends. Returns the
 /// socket, so every call and answer crosses the wire.
 Future<File> startDriver(
-  Map<ModelSignInName, SignInFile> signIns, {
+  Map<Account, CredentialFile> credentials, {
   required Uri endpoint,
   UserId? caller,
   SocketUserReader? socketUserReader,
@@ -90,7 +91,7 @@ Future<File> startDriver(
 }) async {
   final socket = await freshSocket();
   final driver = await ChatGptDriver.start(
-    signIns,
+    credentials,
     caller: caller ?? me,
     socket: socket,
     endpoint: endpoint,

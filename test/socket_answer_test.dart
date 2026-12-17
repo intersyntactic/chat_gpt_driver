@@ -20,9 +20,9 @@ void main() {
 
   test('each outcome is written as a finished message', () {
     expect(
-      line(const OutcomeLine(NothingRan('no model sign-in x'))),
+      line(const OutcomeLine(NothingRan('no credential for x'))),
       '{"kind":"finished","outcome":{"kind":"nothingRan",'
-      '"why":"no model sign-in x"}}',
+      '"why":"no credential for x"}}',
     );
     expect(
       line(const OutcomeLine(StoppedPartway(why: 'timed out', done: null))),

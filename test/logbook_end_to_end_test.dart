@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
@@ -51,7 +52,7 @@ void main() {
     int.parse(Process.runSync('id', ['-u']).stdout.toString().trim()),
   )!;
   final driver = chatGptDriver;
-  final cam = ModelSignInName.parse('cam-chatgpt')!;
+  final cam = Account.parse('cam-chatgpt')!;
   final gpt = ModelName.parse('gpt-6.1-sol')!;
   final trajectory = 'a1' * 32;
   final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
@@ -218,7 +219,7 @@ void main() {
       stored,
       trajectory: TrajectoryId.parse(trajectory)!,
       granted: CallGoesAsStartingModel(
-        ModelAndSignIn(signIn: cam, model: gpt),
+        ModelAndAccount(account: cam, model: gpt),
         rules: EntryId.parse('c1' * 32)!,
       ),
       modelDriver: driver,
@@ -233,13 +234,13 @@ void main() {
     return proposal;
   }
 
-  /// The plans, signed in as cam, asking the fake plan.
+  /// The plans, holding cam's credential, asking the fake plan.
   ChatGptPlans plans() {
-    final signInDir = Directory('${dir.path}/signins')..createSync();
+    final credentialDir = Directory('${dir.path}/credentials')..createSync();
     return ChatGptPlans({
-      cam: SignInFile(
-        File('${signInDir.path}/cam-chatgpt'),
-        signInFor(access: 'the-access-token', now: DateTime.now()),
+      cam: CredentialFile(
+        File('${credentialDir.path}/cam-chatgpt'),
+        credentialFor(access: 'the-access-token', now: DateTime.now()),
         refresh: (_) => fail('refreshed'),
       ),
     }, endpoint: Uri.parse('http://127.0.0.1:${chatGpt.port}/v1/responses'));
