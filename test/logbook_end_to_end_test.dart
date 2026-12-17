@@ -8,7 +8,12 @@ import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_content_id/is_content_id.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show DriverProcessServing, UnitRun;
+    show
+        DriverProcessServing,
+        DriverUnitTakeLoop,
+        OutcomeUnencodable,
+        TakeLoopProblem,
+        UnitRun;
 import 'package:is_driver_version_check/is_driver_version_check.dart';
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_logbook/is_logbook.dart';
@@ -20,7 +25,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, TrajectoryId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart'
-    show readOutcomeOfProposedAction;
+    show Ran, readOutcomeOfProposedAction;
 import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
@@ -63,9 +68,19 @@ void main() {
   late LogbookReader reader;
   late HttpServer chatGpt;
   final asked = <String>[];
+  // What the fake plan streams back for each call, by its number.
+  late String Function(int call) answer;
 
   setUp(() async {
     asked.clear();
+    answer = (_) => sse([
+      {
+        'type': 'response.completed',
+        'response': {
+          'output': [said('Hello from the plan')],
+        },
+      },
+    ]);
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('cgl');
     // The driver reads its request and pieces only by its driver-reads:
@@ -116,20 +131,7 @@ void main() {
         return;
       }
       asked.add(await utf8.decoder.bind(request).join());
-      final event = {
-        'type': 'response.completed',
-        'response': {
-          'output': [
-            {
-              'type': 'message',
-              'content': [
-                {'type': 'output_text', 'text': 'Hello from the plan'},
-              ],
-            },
-          ],
-        },
-      };
-      request.response.write('data: ${jsonEncode(event)}\n\n');
+      request.response.write(answer(asked.length - 1));
       await request.response.close();
     });
   });
@@ -152,25 +154,34 @@ void main() {
     };
   }
 
-  /// The first entry of [kind] in the logbook, waiting for one if need be.
-  Future<Entry> firstOf(Kind kind) async {
+  /// The first [count] entries of [kind] in the logbook, waiting for them if
+  /// need be.
+  Future<List<Entry>> firstOf(Kind kind, {int count = 1}) async {
+    final found = <Entry>[];
     await for (final item in reader.subscribe(kinds: {kind})) {
-      if (item case final Entry entry) return entry;
+      if (item case final Entry entry) found.add(entry);
+      if (found.length == count) return found;
     }
     throw StateError('the subscription to $kind ended');
   }
 
-  test('takes an allowed model call, asks the plan, and records the reply '
-      'after its take', () async {
-    // The loop's trajectory, its proposal and its model request, in order
-    // on one chain.
-    var tip = await write(
-      Kind.parse('users-assigned-to-trajectory')!,
-      utf8.encode(
-        '{"trajectory":"$trajectory","mission":"${'b1' * 32}",'
-        '"loopUser":"${myUid.number}","suit":"5004"}',
-      ),
-    );
+  /// The loop's trajectory, whose chain each call's entries extend.
+  Future<ObjectId> startTrajectory() => write(
+    Kind.parse('users-assigned-to-trajectory')!,
+    utf8.encode(
+      '{"trajectory":"$trajectory","mission":"${'b1' * 32}",'
+      '"loopUser":"${myUid.number}","suit":"5004"}',
+    ),
+  );
+
+  /// Writes a call saying [userSaid] after [after], as a loop writes it:
+  /// its model request in pieces, then its proposal. Then the flight
+  /// director's allow of it. The proposal is the chain's new tip.
+  Future<ObjectId> allowedCall(
+    String userSaid, {
+    required ObjectId after,
+  }) async {
+    var tip = after;
     final stored = <Uint8List>[];
     Future<ObjectId> extend(SenderWritableKind kind, String body) async {
       stored.add(utf8.encode('$kind\n${tip.hex}\n$body'));
@@ -190,7 +201,7 @@ void main() {
 
     final systemPrompt = await text('You are Cam.');
     final request = await text(
-      ModelRequest(tools: const [], items: const [UserSaid('Hi')]).encode(),
+      ModelRequest(tools: const [], items: [UserSaid(userSaid)]).encode(),
     );
     final requestEntry = await extend(
       ModelRequestFromPieces.kind,
@@ -201,20 +212,9 @@ void main() {
         ).toJson(),
       ),
     );
-
-    // The loop's proposal to send it, then the flight director's allow.
-    final callOf = ModelRequestEntryId(
-      request: EntryId.parse(requestEntry.hex)!,
-    );
-    final proposal = await write(
-      ActionProposedByAgentLoop.kind,
-      utf8.encode(
-        AskTheModelAction(callOf).proposal(at: ProposedForTheModelCall.at(0)),
-      ),
-      after: requestEntry,
-    );
+    final call = ModelRequestEntryId(request: EntryId.parse(requestEntry.hex)!);
     final allow = decidedModelCall(
-      callOf,
+      call,
       stored,
       trajectory: TrajectoryId.parse(trajectory)!,
       granted: CallGoesAsStartingModel(
@@ -224,29 +224,43 @@ void main() {
       modelDriver: driver,
       previous: requestEntry,
     );
+    final proposal = await extend(
+      ActionProposedByAgentLoop.kind,
+      AskTheModelAction(call).proposal(at: ProposedForTheModelCall.at(0)),
+    );
     expect(allow.proposed, EntryId.parse(proposal.hex));
     await write(FlightDirectorDecisionOnAction.kind, allow.body);
+    return proposal;
+  }
 
+  /// The plans, signed in as cam, asking the fake plan.
+  ChatGptPlans plans() {
     final signInDir = Directory('${dir.path}/signins')..createSync();
+    return ChatGptPlans({
+      cam: SignInFile(
+        File('${signInDir.path}/cam-chatgpt'),
+        signInFor(access: 'the-access-token', now: DateTime.now()),
+        refresh: (_) => fail('refreshed'),
+      ),
+    }, endpoint: Uri.parse('http://127.0.0.1:${chatGpt.port}/v1/responses'));
+  }
+
+  test('takes an allowed model call, asks the plan, and records the reply '
+      'after its take', () async {
+    final proposal = await allowedCall('Hi', after: await startTrajectory());
     final logged = <String>[];
     final takeLoop = takeLoopOfAllowedModelCalls(
       entries: ModelCallTakeEntries(run, myUid, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
       get: reader.get,
-      plans: ChatGptPlans({
-        cam: SignInFile(
-          File('${signInDir.path}/cam-chatgpt'),
-          signInFor(access: 'the-access-token', now: DateTime.now()),
-          refresh: (_) => fail('refreshed'),
-        ),
-      }, endpoint: Uri.parse('http://127.0.0.1:${chatGpt.port}/v1/responses')),
+      plans: plans(),
       onProblem: (p) => fail('$p'),
     );
     final running = takeLoop.run();
 
     // The outcome, as the loop would find it.
-    final outcome = await firstOf(Kind.outcomeOfProposedAction)
+    final [outcome] = await firstOf(Kind.outcomeOfProposedAction)
         .timeout(const Duration(seconds: 10));
     await takeLoop.close();
     await running;
@@ -266,9 +280,134 @@ void main() {
     );
 
     // The driver's serving entry came first, naming this run.
-    final serving = await firstOf(Kind.driverProcessServing)
+    final [serving] = await firstOf(Kind.driverProcessServing)
         .timeout(const Duration(seconds: 5));
     expect(DriverProcessServing.fromEntryBody(serving.body).run, run);
     expect(logged, isEmpty);
   });
+
+  group('text from the plan that JSON can\'t carry', () {
+    // U+FDD0 raw, U+FDD0 as an escape, and a lone surrogate, which can only
+    // arrive as an escape; written into the event's JSON as they came.
+    const bad = '\u{FDD0}\\ufdd0\\udead';
+    const replaced = '\u{FFFD}\u{FFFD}\u{FFFD}';
+
+    for (final (name, events, recorded) in [
+      (
+        'an answer',
+        [
+          '{"type":"response.output_text.delta","delta":"a $bad b"}',
+          '{"type":"response.completed","response":{"output":[{"type":'
+              '"message","content":[{"type":"output_text","text":"a $bad b"}'
+              ']}]}}',
+        ],
+        'a $replaced b',
+      ),
+      (
+        'a tool call\'s arguments, as an escape inside them',
+        [
+          '{"type":"response.completed","response":{"output":[{"type":'
+              '"function_call","call_id":"call_1","name":"fetch_page",'
+              '"arguments":"{\\"q\\":\\"\\\\udead $bad\\"}"}]}}',
+        ],
+        '\u{FFFD} $replaced',
+      ),
+      (
+        'a failure\'s message',
+        [
+          '{"type":"response.failed","response":{"error":{"code":"x",'
+              '"message":"no $bad"}}}',
+        ],
+        'no $replaced',
+      ),
+    ]) {
+      test('in $name still records its outcome, and the same process answers '
+          'the next call', () async {
+        answer = (call) => call == 0
+            ? [for (final e in events) 'data: $e\n\n'].join()
+            : sse([
+                {
+                  'type': 'response.completed',
+                  'response': {
+                    'output': [said('Still here')],
+                  },
+                },
+              ]);
+        final takeLoop = takeLoopOfAllowedModelCalls(
+          entries: ModelCallTakeEntries(run, myUid, (_) {}),
+          subscribe: reader.subscribe,
+          write: writer.write,
+          get: reader.get,
+          plans: plans(),
+          onProblem: (p) => fail('$p'),
+        );
+        final running = takeLoop.run();
+
+        final first = await allowedCall('Hi', after: await startTrajectory());
+        await firstOf(Kind.outcomeOfProposedAction)
+            .timeout(const Duration(seconds: 10));
+        final second = await allowedCall('Still there?', after: first);
+        final outcomes = [
+          for (final entry in await firstOf(
+            Kind.outcomeOfProposedAction,
+            count: 2,
+          ).timeout(const Duration(seconds: 10)))
+            readOutcomeOfProposedAction(utf8.decode(entry.body))!,
+        ];
+        await takeLoop.close();
+        await running;
+
+        expect(
+          [for (final outcome in outcomes) outcome.proposed.hex],
+          [first.hex, second.hex],
+        );
+        expect(jsonEncode(outcomes.first.result), contains(recorded));
+        expect(jsonEncode(outcomes.last.result), contains('Still here'));
+      });
+    }
+
+    test('in an outcome the driver let through is recorded as a fixed one, '
+        'and the loop goes on', () async {
+      final problems = <TakeLoopProblem>[];
+      final takeLoop = DriverUnitTakeLoop<ModelCallToTake, ModelOutput>(
+        entries: ModelCallTakeEntries(run, myUid, (_) {}),
+        subscribe: reader.subscribe,
+        write: writer.write,
+        perform: (_) async =>
+            const Ran(FinishedModelOutput(text: '\u{FDD0}', usage: null)),
+        onProblem: problems.add,
+      );
+      final running = takeLoop.run();
+
+      final first = await allowedCall('Hi', after: await startTrajectory());
+      final second = await allowedCall('Again', after: first);
+      final outcomes = await firstOf(
+        Kind.outcomeOfProposedAction,
+        count: 2,
+      ).timeout(const Duration(seconds: 10));
+      await takeLoop.close();
+      await running;
+
+      expect(
+        {
+          for (final entry in outcomes)
+            readOutcomeOfProposedAction(utf8.decode(entry.body))!.proposed.hex,
+        },
+        {first.hex, second.hex},
+      );
+      expect(problems, [isA<OutcomeUnencodable>(), isA<OutcomeUnencodable>()]);
+    });
+  });
 }
+
+/// [events] as a server-sent event stream.
+String sse(List<Object> events) =>
+    [for (final e in events) 'data: ${jsonEncode(e)}\n\n'].join();
+
+/// A message output item saying [text].
+Map<String, Object> said(String text) => {
+  'type': 'message',
+  'content': [
+    {'type': 'output_text', 'text': text},
+  ],
+};

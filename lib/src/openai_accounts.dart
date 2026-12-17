@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checked_json/checked_json.dart';
 
 import 'direct_http_client.dart';
+import 'few_words.dart';
 import 'loose_fields.dart';
 
 /// OpenAI's sign-in server, where a code or a refresh token becomes tokens.
@@ -92,9 +93,7 @@ sealed class TokenReply {
 
   static const _maxEpochSeconds = 8640000000000;
 
-  /// A refusal is kept for good, so a few words, not a body.
-  static String _words(String text) =>
-      text.length <= 200 ? text : '${text.substring(0, 200)}…';
+  static String _words(String text) => fewWords(text);
 }
 
 /// Both tokens, neither empty, and what came with them. Only

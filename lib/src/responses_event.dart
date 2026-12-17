@@ -1,29 +1,31 @@
+import 'dart:convert';
+
 import 'package:checked_json/checked_json.dart';
 
+import 'few_words.dart';
 import 'loose_fields.dart';
 
 /// The `data:` payloads of a server-sent event stream, each a JSON object,
 /// or null when it is not one. A chunk boundary can fall anywhere, mid-line
 /// included; `event:` lines are skipped, since each payload names its own
-/// type.
+/// type. Each is [decodeResponse]d.
 Stream<JsonObject?> sseData(Stream<String> chunks) async* {
-  var buffer = '';
-  await for (final chunk in chunks) {
-    buffer += chunk;
-    while (true) {
-      final nl = buffer.indexOf('\n');
-      if (nl < 0) break;
-      final line = buffer.substring(0, nl).trimRight();
-      buffer = buffer.substring(nl + 1);
-      if (!line.startsWith('data:')) continue;
-      final payload = line.substring(5).trim();
-      if (payload.isEmpty) continue;
-      try {
-        yield JsonObject.decode(payload);
-      } on FormatException {
-        yield null;
-      }
-    }
+  await for (final line in chunks.transform(const LineSplitter())) {
+    if (!line.startsWith('data:')) continue;
+    final payload = line.substring(5).trim();
+    if (payload.isEmpty) continue;
+    yield decodeResponse(payload);
+  }
+}
+
+/// [text], a JSON object OpenAI sent, or null when it is not one. What it
+/// sent already happened, so a lone surrogate or noncharacter in it, plain
+/// or as an escape, is kept as U+FFFD rather than losing the whole event.
+JsonObject? decodeResponse(String text) {
+  try {
+    return JsonObject.decodeReplacingNonInterchangeCharacters(text);
+  } on FormatException {
+    return null;
   }
 }
 
@@ -159,9 +161,7 @@ sealed class ResponsesEvent {
     (null, null) => 'an error of no kind',
   });
 
-  /// A refusal is kept for good, so a few words, not a body.
-  static String _words(String text) =>
-      text.length <= 200 ? text : '${text.substring(0, 200)}…';
+  static String _words(String text) => fewWords(text);
 }
 
 /// A piece of the reply's text as it streams.

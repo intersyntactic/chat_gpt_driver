@@ -2,7 +2,7 @@
 
 intersyntactic's ChatGPT driver: a service on a Unix socket that asks the
 model through a ChatGPT plan, by "Sign in with ChatGPT". Agent loops hold no model credential and
-have no network; they propose a call, the airlock decides it, and this
+have no network; they propose a call, the flight director decides it, and this
 driver is the only piece that reaches OpenAI.
 
 It exists because a driver that runs an agent CLI cannot say exactly what
@@ -31,11 +31,9 @@ That puts two commands on your PATH (in `~/.pub-cache/bin`):
 One streamed `POST https://api.openai.com/v1/responses` per call, with
 `Authorization: Bearer <access token>` and `accept: text/event-stream`. The
 driver writes the whole body, so the model is only ever the one decided.
-`request` takes one of two shapes:
-
-- **`{tools, turns}`**, is_model_vocabulary's `ModelRequest`. The driver
-  builds the body from it with the same bytes for the same request every
-  time, since a replay is matched byte for byte:
+`request` is a `{tools, items}`, is_model_vocabulary's `ModelRequest`, and
+nothing else. The driver builds the body from it with the same bytes for
+the same request every time, since a replay is matched byte for byte:
 
   ```
   {"model":…,"instructions":…,"store":false,"stream":true,
@@ -54,11 +52,11 @@ driver writes the whole body, so the model is only ever the one decided.
   item at the head. The `namedTools` come next, named in one `developer`
   message ("These tools exist but are not defined yet, so they cannot be
   called until they are defined later in this conversation: …"). Each
-  `NamedToolsDefined` turn is an `additional_tools` item with those
-  tools' full definitions, at its place in the turns. Measured live, an
+  `NamedToolsDefined` item is an `additional_tools` item with those
+  tools' full definitions, at its place in the items. Measured live, an
   appended `additional_tools` item keeps the prompt cache for everything
   before it. A call to a tool not yet defined comes back as proposed,
-  like any other: the airlock decides.
+  like any other: the flight director decides.
 
   `UserSaid` and `AgentSaid` are `user` and `assistant` messages.
   `AgentCalledTools` is its continuation's reasoning items, as they came,
@@ -66,18 +64,12 @@ driver writes the whole body, so the model is only ever the one decided.
   `call_id`, the name as the model wrote it and the arguments text,
   unchanged. `ToolAnswered` is a `function_call_output` whose text starts
   with a line only the driver writes: `[tool ran]`, `[tool failed]` or
-  `[refused by the airlock: nothing ran]`. A `function_call_output` has
-  no error flag, and the first line is never the tool's own text, so a
-  fetched page that says "refused" can't pass as the airlock. With no
+  `[refused by the flight director: nothing ran]`. A `function_call_output`
+  has no error flag, and the first line is never the tool's own text, so a
+  fetched page that says "refused" can't pass as the flight director. With no
   tools offered there is no head item. `strict: false`, because strict mode
   needs every property required, which the vocabulary doesn't enforce.
-- **A JSON array** is the `input` itself, the shape every request had
-  before tools, spliced into
-  `{"model":…,"instructions":…,"store":false,"stream":true,"prompt_cache_key":…,"input":<request>}`
-  as its own bytes, so a hash of what the airlock approved is a hash of
-  what was sent.
-
-Anything else (a whole body, an empty array, no turns, a continuation
+Anything else (an input array, a whole body, no items, a continuation
 that isn't a list of items) is `NothingRan` without calling.
 
 - **The system prompt is `instructions`.** The plan rejects a system-role
@@ -97,7 +89,7 @@ that isn't a list of items) is `NothingRan` without calling.
   it). Measured in enspyrco/intersyntactic, "Reply with OK." and "Hi"
   are 15 input tokens: nothing is added above the system prompt.
 - **Streaming.** Each `response.output_text.delta` is reported as
-  `ReplyArriving`. On `response.completed` the reply is built from its
+  `ModelTextArriving`. On `response.completed` the reply is built from its
   output items or, when it lists none (it may with `store: false`), from
   the `response.output_item.done` items in order. With any
   `function_call` it is a `ProposedToolCalls`: each call's `call_id`
@@ -105,9 +97,9 @@ that isn't a list of items) is `NothingRan` without calling.
   have is an `IllFormedName`, not a failure), and its arguments text as
   it came. The reply's reasoning items ride along as its
   `ProviderContinuation`, a JSON array of them as they arrived. The driver
-  runs nothing. Without calls it is a `FinishedReply`.
+  runs nothing. Without calls it is a `FinishedModelOutput`.
   `response.incomplete` (such as `max_output_tokens`) ran and spent
-  tokens, so it is `Ran` too, as a `CutOffReply` holding the text that
+  tokens, so it is `Ran` too, as a `CutOffModelOutput` holding the text that
   came back; calls in it may be partial, so they are dropped.
 - **Did anything reach OpenAI?** Before the POST, every failure is
   `NothingRan`. From the POST on it is `StoppedPartway`, since the
@@ -235,7 +227,7 @@ listening on <socket> for <caller>, model sign-ins: <names>, reasoning effort: <
 ```
 
 `CHAT_GPT_DRIVER_REASONING_EFFORT` sets how hard the model reasons on a
-`{tools, turns}` call: `low`, `medium` (when unset), `high`, or `off` to
+call: `low`, `medium` (when unset), `high`, or `off` to
 send no `reasoning` field. With none sent, the plan's model may not reason
 at all. Each whole call logs how much of its output was reasoning.
 
@@ -251,9 +243,9 @@ writes one call as JSON and closes its side; the service answers one JSON
 line per message and closes:
 
 ```
-→ {"signIn":"cam-chatgpt","model":"gpt-6.1-sol","systemPrompt":"…","request":"[{\"role\":\"user\",\"content\":\"Hi\"}]"}
-← {"kind":"reported","progress":{"kind":"replyArriving","text":"…"}}   (any number)
-← {"kind":"finished","outcome":{"kind":"ran","output":<the ModelReply>}}
+→ {"signIn":"cam-chatgpt","model":"gpt-6.1-sol","systemPrompt":"…","request":"{\"tools\":[],\"items\":[{\"kind\":\"user\",\"text\":\"Hi\"}]}"}
+← {"kind":"reported","progress":{"kind":"modelTextArriving","text":"…"}}   (any number)
+← {"kind":"finished","outcome":{"kind":"ran","output":<the ModelOutput>}}
 ← {"kind":"finished","outcome":{"kind":"nothingRan","why":"…"}}
 ← {"kind":"finished","outcome":{"kind":"stoppedPartway","why":"…",…}}
 ```

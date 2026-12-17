@@ -7,6 +7,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'direct_http_client.dart';
+import 'few_words.dart';
 import 'loose_fields.dart';
 import 'plan_socket.dart';
 import 'plan_usage_headers.dart';
@@ -306,9 +307,7 @@ final class ChatGptPlans {
         _log('$signIn: models: HTTP ${response.statusCode}');
         return null;
       }
-      final models = JsonObject.parse(
-        decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text),
-      )?.valueOrNull('models').looseList;
+      final models = decodeResponse(text)?.valueOrNull('models').looseList;
       final windows = <String, int>{
         for (final m in models ?? const <JsonValue>[])
           if (m.looseObject case final m?)
@@ -504,7 +503,8 @@ final class ChatGptPlans {
     for (final item in items) {
       if (item case CallItem(:final callId, :final name, :final arguments)) {
         final id = ToolCallId.parse(callId);
-        final input = ToolInput.parse(arguments);
+        final input =
+            ToolInput.parse(arguments) ?? ToolInput.parse(_replaced(arguments));
         if (id == null || input == null) {
           _log('$call: unusable function_call: ${_clip('$callId $arguments')}');
           return StoppedPartway(
@@ -543,6 +543,16 @@ final class ChatGptPlans {
     );
   }
 
+  /// [arguments], JSON the model wrote, written again with U+FFFD in place
+  /// of each lone surrogate and noncharacter, which an escape inside it can
+  /// hold; the model already sent them, so they are kept, not refused.
+  /// Unchanged when it is not a JSON object.
+  static String _replaced(String arguments) =>
+      switch (decodeResponse(arguments)) {
+        final json? => jsonEncode(json),
+        null => arguments,
+      };
+
   /// Each header that came once, by its lower-case name.
   static Map<String, String> _singleHeaders(HttpHeaders headers) {
     final single = <String, String>{};
@@ -555,12 +565,8 @@ final class ChatGptPlans {
   /// `: <code>: <message>` from an error body, such as
   /// `subscription_sharing_usage_limit_exceeded`, or nothing.
   static String _errorOf(String text) {
-    final JsonObject json;
-    try {
-      json = JsonObject.decode(text);
-    } on FormatException {
-      return '';
-    }
+    final json = decodeResponse(text);
+    if (json == null) return '';
     final error = json.valueOrNull('error').looseObject;
     final said = switch ((
       error?.valueOrNull('code').looseString,
@@ -571,7 +577,7 @@ final class ChatGptPlans {
       (_, null) => json.valueOrNull('detail').looseString,
     };
     if (said == null) return '';
-    return ': ${said.length <= 200 ? said : '${said.substring(0, 200)}…'}';
+    return ': ${fewWords(said)}';
   }
 
   static String _clip(String s) =>

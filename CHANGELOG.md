@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
+- **Breaking: the r4 move.** Allows are read as the flight director's decisions, `flight-director-decision-on-action` (`FlightDirectorDecisionOnAction.readForDriver`, as a model driver every suit shares), from `is_flight_director_entries` ^0.1.0 in place of `is_airlock_api`; an `airlock-decision-on-action` entry is no longer read. The model request and its pieces come from `is_agent_loop_entries` ^0.2.0. On `is_model_vocabulary` ^0.8.0 (`ModelOutput`, `ModelInputItem`, `items` for `turns`, `ModelTextArriving`), `is_logbook_vocabulary` ^0.11.0 in place of `is_logbook_format`, `is_node_vocabulary` ^0.1.0 in place of `is_shapes`, `is_logbook_client` ^0.16.0, `is_driver_unit_take_loop` ^0.8.0, `is_outcome_vocabulary` ^0.5.0, `is_unix_socket_user_check` ^0.5.0 and `checked_json` ^0.7.6. `is_driver_version_check` is now for the tests only.
+- **Breaking: a request is a `{tools, items}` `ModelRequest`, and nothing else.** `ChatGptPlans.ask` takes one; the input-array form is gone. On the socket, a call's `request` text is decoded once where the call is read, and anything else is `NothingRan` without calling.
+- **Breaking:** a refused tool result reads `[refused by the flight director: nothing ran]`, the same words as the Claude Code driver.
+- **Breaking:** on the socket, a piece of the reply is `{"kind":"modelTextArriving",…}`, where it was `replyArriving`.
+- Text from OpenAI that JSON can't carry (a noncharacter or a lone surrogate, written plainly or as an escape) is kept with U+FFFD in its place: in the reply, in a tool call's arguments, in a failure's message, and in the models list. Before, `checked_json` 0.7 would refuse the whole event, and the call would stop partway. A refusal's words, cut to 200 characters, get U+FFFD for half a surrogate pair the cut leaves.
+- The socket server writes a line JSON can't carry in a form it can (an outcome as the take loop's fixed outcome of the same truth), and a call that fails in any other way ends that call alone: the server keeps serving.
+- A read the logbook doesn't grant this driver is reported as "no entry … held or granted to this driver", since the logbook answers both alike.
+- The event stream is split into lines by `LineSplitter`, where each line copied the rest of the buffer.
+- Requests and continuations are written as `checked_json` 0.7 writes JSON: the keys of each object in `input` are sorted. The same request still gives the same bytes every time.
+- `planUsage` is null on a call that goes over a socket: a socket has headers only on its handshake, and dart:io doesn't expose them.
 - Calls go over a WebSocket kept per conversation (`wss://` beside the endpoint, `OpenAI-Beta: responses_websockets=2026-02-06`), so a later turn can reuse the prompt cache. A turn whose input starts with exactly what the socket already holds (the earlier input and the reply, as the next request carries it, checked by SHA-256 fingerprint) is sent as a continuation: `previous_response_id` and only the new items. Any other turn is sent whole. A continuation the server no longer holds is resent whole on the same socket, since the server ran nothing. A socket that closes before its first event is not resent, since the server may have begun the call: the call stops partway, and the next one opens a new socket. Each socket pings every 30 seconds, so one that died while idle is closed before anyone sends on it. A call goes as a POST, as before, when no socket opens, its conversation's socket is held by another call, or the socket it took had already closed. Sockets close after 10 minutes idle or 55 minutes open.
 - The driver's log says how each call went: over a socket, whole or continuing, or why it went over HTTP.
 

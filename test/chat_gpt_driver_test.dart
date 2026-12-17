@@ -304,6 +304,37 @@ void main() {
     expect(pieces, ['Hel', 'lo']);
   });
 
+  test('text JSON can\'t carry is written with U+FFFD in its place, and the '
+      'server answers the next call', () async {
+    // U+FDD0 raw, U+FDD0 as an escape, and a lone surrogate, which can only
+    // arrive as an escape; written into the event's JSON as they came.
+    const bad = '\u{FDD0}\\ufdd0\\udead';
+    const replaced = '\u{FFFD}\u{FFFD}\u{FFFD}';
+    answer = (
+      200,
+      'data: {"type":"response.output_text.delta","delta":"a $bad"}\n\n'
+          'data: {"type":"response.completed","response":{"output":[{"type":'
+          '"message","content":[{"type":"output_text","text":"a $bad"}]}]}}'
+          '\n\n',
+    );
+    final (out, pieces) = await ask(hiRequest);
+    expect((out as Ran<ModelOutput>).output.text, 'a $replaced');
+    expect(pieces, ['a $replaced']);
+    answer = (
+      200,
+      sse([
+        {
+          'type': 'response.completed',
+          'response': {
+            'output': [message('Still here')],
+          },
+        },
+      ]),
+    );
+    final (next, _) = await ask(hiRequest);
+    expect((next as Ran<ModelOutput>).output.text, 'Still here');
+  });
+
   test('writes each piece as its caller reads it, byte for byte', () async {
     answer = (
       200,
@@ -590,7 +621,7 @@ void main() {
     expect((out as StoppedPartway<ModelOutput>).why, 'chatgpt: HTTP 502');
   });
 
-  group('{tools, turns}', () {
+  group('{tools, items}', () {
     final fetchPage = OfferedTool(
       name: ToolName.parse('fetch_page')!,
       description: 'Fetch one page.',

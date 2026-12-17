@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checked_json/checked_json.dart';
+import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+    show unencodableAfterRunning, unencodableNothingRan;
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -39,7 +41,7 @@ final class ChatGptDriver {
   /// Listens on [socket] for the user [caller] alone, asking the model as
   /// the sign-ins in [signIns] at [endpoint], as [ChatGptPlans] does.
   /// [limit] is how long one call may run; [reasoningEffort], when given,
-  /// is asked of every `{tools, turns}` call; [socketUserReader] reads each
+  /// is asked of every `{tools, items}` call; [socketUserReader] reads each
   /// caller's user from the kernel, the running kernel's by default. A
   /// socket file nothing listens on is replaced.
   static Future<ChatGptDriver> start(
@@ -66,7 +68,7 @@ final class ChatGptDriver {
 
   final ChatGptPlans _plans;
 
-  /// How hard the model reasons on a `{tools, turns}` call; null sends none.
+  /// How hard the model reasons on a `{tools, items}` call; null sends none.
   final Effort? _reasoningEffort;
 
   final void Function(String line) _log;
@@ -161,9 +163,35 @@ final class ChatGptDriver {
       await socket.close();
     } on SocketException {
       socket.destroy();
+    } on Exception catch (e) {
+      // Any other failure ends this call alone: the server keeps serving.
+      _log('a call failed: ${e.runtimeType}');
+      socket.destroy();
     }
   }
 
-  static void _write(Socket socket, SocketAnswerLine line) =>
-      socket.add(utf8.encode('${jsonEncode(line.toJson())}\n'));
+  /// Writes [line]. One JSON can't carry is written in a form it can, so
+  /// a caller always hears how its call ended: a piece with U+FFFD in
+  /// place of each character JSON can't carry, and an outcome as the take
+  /// loop's fixed outcome of the same truth.
+  void _write(Socket socket, SocketAnswerLine line) {
+    String encoded;
+    try {
+      encoded = jsonEncode(line.toJson());
+    } on Exception catch (e) {
+      _log('a line JSON can\'t carry: ${e.runtimeType}');
+      encoded = jsonEncode(
+        switch (line) {
+          ReplyPieceLine(:final piece) => ReplyPieceLine(
+            ModelTextArriving(replaceNonInterchangeCharacters(piece.text)),
+          ),
+          OutcomeLine(outcome: NothingRan()) => const OutcomeLine(
+            unencodableNothingRan,
+          ),
+          OutcomeLine() => const OutcomeLine(unencodableAfterRunning),
+        }.toJson(),
+      );
+    }
+    socket.add(utf8.encode('$encoded\n'));
+  }
 }

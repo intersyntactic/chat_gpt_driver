@@ -9,7 +9,7 @@
 ///
 /// `CHAT_GPT_DRIVER_CALLER` is the one user, by name or id, whose calls it
 /// carries out. `CHAT_GPT_DRIVER_REASONING_EFFORT` is how hard the model
-/// reasons on a `{tools, turns}` call: `low`, `medium` (when unset),
+/// reasons on a `{tools, items}` call: `low`, `medium` (when unset),
 /// `high`, `xhigh`, `max`, `ultra`, or `off` to send none.
 ///
 /// From the cutover, as a unit of the `chat-gpt-driver` driver, taking from

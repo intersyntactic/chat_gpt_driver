@@ -205,7 +205,7 @@ const maxTexts = 16 << 20;
 /// The system prompt and request [call] sends, read through [get]: its
 /// [ModelRequestFromPieces] entry, then each piece, each on [call]'s own
 /// trajectory's chain as the logbook says, each text joined and checked
-/// against its sha256, and the request read as a `{tools, turns}`
+/// against its sha256, and the request read as a `{tools, items}`
 /// [ModelRequest]: the logbook carries no other form, and an input array
 /// would go out without the granted effort. [NothingRan] with why when any
 /// of that fails, since nothing has been sent.
@@ -281,7 +281,7 @@ readModelRequestTexts(ModelCallToTake call, GetsEntry get) async {
     try {
       turns = ModelRequest.decode(requestText);
     } on FormatException catch (e) {
-      return NothingRan('request: not a {tools, turns} request: ${e.message}');
+      return NothingRan('request: not a {tools, items} request: ${e.message}');
     }
     return Ran((systemPrompt: systemPrompt, request: turns));
   } on ReadFailure catch (e) {
@@ -308,7 +308,9 @@ Future<Outcome<Uint8List>> _bodyOnChain(
   ),
   GotEntry(:final entry) => Ran(entry.body),
   GotEntryWithoutHeader() => NothingRan('${id.hex} is in no chain'),
-  GotNone() => NothingRan('no entry ${id.hex}'),
+  // The logbook answers a read it doesn't grant this driver as it answers
+  // an entry it doesn't hold.
+  GotNone() => NothingRan('no entry ${id.hex} held or granted to this driver'),
   GotUnreadable(:final why) => NothingRan('${id.hex} is ${why.name}'),
   GotFailed(:final why) => NothingRan('${id.hex}: $why'),
 };

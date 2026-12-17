@@ -295,7 +295,7 @@ void main() {
         final read = await readModelRequestTexts(call, get);
         expect(
           (read as NothingRan).why,
-          contains('not a {tools, turns} request'),
+          contains('not a {tools, items} request'),
         );
       },
     );

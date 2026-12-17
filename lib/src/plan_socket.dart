@@ -170,7 +170,7 @@ final class PlanSocket {
       (data) {
         final current = _current;
         if (current == null) return;
-        final event = data is String ? _decode(data) : null;
+        final event = data is String ? decodeResponse(data) : null;
         if (!_sawEvent && _continuing && _isLostState(event)) {
           _continuing = false;
           socket.add(_whole);
@@ -200,14 +200,6 @@ final class PlanSocket {
     if (current == null) return;
     if (error != null) current.addError(error);
     unawaited(current.close());
-  }
-
-  static JsonObject? _decode(String data) {
-    try {
-      return JsonObject.parse(jsonDecode(data));
-    } on FormatException {
-      return null;
-    }
   }
 
   /// Whether [event] ends its request's stream.
