@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
-import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 
 import 'token_reply_for_tests.dart';
 
@@ -48,7 +48,10 @@ Future<void> main(List<String> args) async {
           signIn: cam,
           model: ModelName.parse('gpt-6.1-sol')!,
           systemPrompt: 'You are Cam.',
-          request: '[{"role":"user","content":"hi"}]',
+          request: ModelRequest(
+            tools: const [],
+            items: const [UserSaid('hi')],
+          ).encode(),
         ).toJson(),
       ),
     ),

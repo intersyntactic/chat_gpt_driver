@@ -5,7 +5,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:test/test.dart';
 
-/// The bytes the airlock's socket reader reads. A StoppedPartway with no
+/// The bytes the flight director's socket reader reads. A StoppedPartway with no
 /// `done` has no `done` key, which is_outcome_vocabulary 0.2's reader takes
 /// as null.
 void main() {
@@ -13,8 +13,8 @@ void main() {
 
   test('a piece of the reply is written as a report', () {
     expect(
-      line(const ReplyPieceLine(ReplyArriving('Hi'))),
-      '{"kind":"reported","progress":{"kind":"replyArriving","text":"Hi"}}',
+      line(const ReplyPieceLine(ModelTextArriving('Hi'))),
+      '{"kind":"reported","progress":{"kind":"modelTextArriving","text":"Hi"}}',
     );
   });
 
@@ -29,7 +29,7 @@ void main() {
       '{"kind":"finished","outcome":{"kind":"stoppedPartway",'
       '"why":"timed out"}}',
     );
-    const reply = FinishedReply(text: 'Hi', usage: null);
+    const reply = FinishedModelOutput(text: 'Hi', usage: null);
     expect(
       line(const OutcomeLine(Ran(reply))),
       '{"kind":"finished","outcome":{"kind":"ran",'
@@ -39,9 +39,9 @@ void main() {
 
   test('each line reads back as it was written', () {
     for (final l in [
-      const ReplyPieceLine(ReplyArriving('Hi')),
+      const ReplyPieceLine(ModelTextArriving('Hi')),
       const OutcomeLine(NothingRan('why')),
-      const OutcomeLine(Ran(FinishedReply(text: 'Hi', usage: null))),
+      const OutcomeLine(Ran(FinishedModelOutput(text: 'Hi', usage: null))),
     ]) {
       final json = jsonDecode(line(l));
       expect(line(SocketAnswerLine.fromJson(json)), line(l));

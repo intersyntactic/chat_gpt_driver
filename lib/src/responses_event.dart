@@ -1,29 +1,31 @@
+import 'dart:convert';
+
 import 'package:checked_json/checked_json.dart';
 
+import 'few_words.dart';
 import 'loose_fields.dart';
 
 /// The `data:` payloads of a server-sent event stream, each a JSON object,
 /// or null when it is not one. A chunk boundary can fall anywhere, mid-line
 /// included; `event:` lines are skipped, since each payload names its own
-/// type.
+/// type. Each is [decodeResponse]d.
 Stream<JsonObject?> sseData(Stream<String> chunks) async* {
-  var buffer = '';
-  await for (final chunk in chunks) {
-    buffer += chunk;
-    while (true) {
-      final nl = buffer.indexOf('\n');
-      if (nl < 0) break;
-      final line = buffer.substring(0, nl).trimRight();
-      buffer = buffer.substring(nl + 1);
-      if (!line.startsWith('data:')) continue;
-      final payload = line.substring(5).trim();
-      if (payload.isEmpty) continue;
-      try {
-        yield JsonObject.decode(payload);
-      } on FormatException {
-        yield null;
-      }
-    }
+  await for (final line in chunks.transform(const LineSplitter())) {
+    if (!line.startsWith('data:')) continue;
+    final payload = line.substring(5).trim();
+    if (payload.isEmpty) continue;
+    yield decodeResponse(payload);
+  }
+}
+
+/// [text], a JSON object OpenAI sent, or null when it is not one. What it
+/// sent already happened, so a lone surrogate or noncharacter in it, plain
+/// or as an escape, is kept as U+FFFD rather than losing the whole event.
+JsonObject? decodeResponse(String text) {
+  try {
+    return JsonObject.decodeReplacingNonInterchangeCharacters(text);
+  } on FormatException {
+    return null;
   }
 }
 
@@ -63,44 +65,48 @@ sealed class ResponsesEvent {
   /// object. A known kind missing what it needs is [Other].
   static ResponsesEvent parse(JsonObject? json) {
     if (json == null) return const Unreadable();
-    final response = json.objectLoosely('response');
-    return switch (_EventKind.parse(json.stringLoosely('type'))) {
-      _EventKind.textDelta => switch (json.stringLoosely('delta')) {
+    final response = json.valueOrNull('response').looseObject;
+    return switch (_EventKind.parse(json.valueOrNull('type').looseString)) {
+      _EventKind.textDelta => switch (json.valueOrNull('delta').looseString) {
         final delta? => TextArriving(delta),
         null => const Other(),
       },
-      _EventKind.itemDone => switch (json.integerLoosely('output_index')) {
+      _EventKind.itemDone => switch (json
+          .valueOrNull('output_index')
+          .looseInteger) {
         final index? when json.has('item') => ItemDone(
           index,
-          OutputItem.parse(json.objectLoosely('item')),
+          OutputItem.parse(json.valueOrNull('item').looseObject),
         ),
         _ => const Other(),
       },
       _EventKind.completed when json.has('response') => Completed(
         _output(response),
         _spent(response),
-        response?.stringLoosely('id'),
+        response?.valueOrNull('id').looseString,
       ),
       _EventKind.completed => const Other(),
       _EventKind.incomplete => CutOff(
         _output(response),
         _spent(response),
         response
-                ?.objectLoosely('incomplete_details')
-                ?.stringLoosely('reason') ??
+                ?.valueOrNull('incomplete_details')
+                .looseObject
+                ?.valueOrNull('reason')
+                .looseString ??
             'no reason given',
       ),
       _EventKind.failed => switch (response) {
         final r? when r.has('error') => Stopped(
-          'failed: ${_error(r.objectLoosely('error'))}',
+          'failed: ${_error(r.valueOrNull('error').looseObject)}',
         ),
         _ => const Stopped('failed'),
       },
       _EventKind.error => switch (json.has('error')
-          ? json.objectLoosely('error')
+          ? json.valueOrNull('error').looseObject
           : json) {
         final error?
-            when _ErrorCode.parse(error.stringLoosely('code')) ==
+            when _ErrorCode.parse(error.valueOrNull('code').looseString) ==
                 _ErrorCode.previousResponseNotFound =>
           const ContinuationLost(),
         final error => Stopped(_error(error)),
@@ -111,9 +117,9 @@ sealed class ResponsesEvent {
 
   /// A response's output items, or null when it lists none.
   static List<OutputItem>? _output(JsonObject? response) =>
-      switch (response?.listLoosely('output')) {
+      switch (response?.valueOrNull('output').looseList) {
         final output? when output.isNotEmpty => [
-          for (final item in output) OutputItem.parse(JsonObject.parse(item)),
+          for (final item in output) OutputItem.parse(item.looseObject),
         ],
         _ => null,
       };
@@ -122,30 +128,32 @@ sealed class ResponsesEvent {
   /// and cache-written tokens inside `input_tokens`; [Spent.input] is what
   /// is left once they are taken out.
   static Spent? _spent(JsonObject? response) {
-    final usage = response?.objectLoosely('usage');
+    final usage = response?.valueOrNull('usage').looseObject;
     if (usage == null) return null;
     final (input, output) = (
-      usage.integerLoosely('input_tokens'),
-      usage.integerLoosely('output_tokens'),
+      usage.valueOrNull('input_tokens').looseInteger,
+      usage.valueOrNull('output_tokens').looseInteger,
     );
     if (input == null || output == null) return null;
-    final details = usage.objectLoosely('input_tokens_details');
-    final cached = details?.integerLoosely('cached_tokens') ?? 0;
-    final written = details?.integerLoosely('cache_write_tokens');
+    final details = usage.valueOrNull('input_tokens_details').looseObject;
+    final cached = details?.valueOrNull('cached_tokens').looseInteger ?? 0;
+    final written = details?.valueOrNull('cache_write_tokens').looseInteger;
     return (
       input: input - cached - (written ?? 0),
       cached: cached,
       output: output,
       cacheWritten: written,
       reasoning: usage
-          .objectLoosely('output_tokens_details')
-          ?.integerLoosely('reasoning_tokens'),
+          .valueOrNull('output_tokens_details')
+          .looseObject
+          ?.valueOrNull('reasoning_tokens')
+          .looseInteger,
     );
   }
 
   static String _error(JsonObject? error) => _words(switch ((
-    error?.stringLoosely('code'),
-    error?.stringLoosely('message'),
+    error?.valueOrNull('code').looseString,
+    error?.valueOrNull('message').looseString,
   )) {
     (final code?, final message?) => '$code: $message',
     (null, final message?) => message,
@@ -153,9 +161,7 @@ sealed class ResponsesEvent {
     (null, null) => 'an error of no kind',
   });
 
-  /// A refusal is kept for good, so a few words, not a body.
-  static String _words(String text) =>
-      text.length <= 200 ? text : '${text.substring(0, 200)}…';
+  static String _words(String text) => fewWords(text);
 }
 
 /// A piece of the reply's text as it streams.
@@ -188,14 +194,11 @@ enum _ItemKind {
 
 /// The kinds of a message's content part that carry its text.
 enum _PartKind {
-  outputText('output_text', 'text'),
-  refusal('refusal', 'refusal');
+  outputText('output_text'),
+  refusal('refusal');
 
-  const _PartKind(this.wireName, this.textField);
+  const _PartKind(this.wireName);
   final String wireName;
-
-  /// The field holding this kind's text.
-  final String textField;
 
   static final _byWireName = {for (final k in values) k.wireName: k};
   static _PartKind? parse(String? wireName) => _byWireName[wireName];
@@ -213,16 +216,19 @@ sealed class OutputItem {
   };
 
   static OutputItem _parse(JsonObject item) =>
-      switch (_ItemKind.parse(item.stringLoosely('type'))) {
-        _ItemKind.message => switch (item.listLoosely('content')) {
+      switch (_ItemKind.parse(item.valueOrNull('type').looseString)) {
+        _ItemKind.message => switch (item.valueOrNull('content').looseList) {
           final content? => SaidItem(
             [
               for (final part in content)
-                switch (JsonObject.parse(part)) {
+                switch (part.looseObject) {
                   final part? => switch (_PartKind.parse(
-                    part.stringLoosely('type'),
+                    part.valueOrNull('type').looseString,
                   )) {
-                    final kind? => part.stringLoosely(kind.textField) ?? '',
+                    _PartKind.outputText =>
+                      part.valueOrNull('text').looseString ?? '',
+                    _PartKind.refusal =>
+                      part.valueOrNull('refusal').looseString ?? '',
                     null => '',
                   },
                   null => '',
@@ -232,9 +238,9 @@ sealed class OutputItem {
           null => const OtherItem(),
         },
         _ItemKind.functionCall => switch ((
-          item.stringLoosely('call_id'),
-          item.stringLoosely('name'),
-          item.stringLoosely('arguments'),
+          item.valueOrNull('call_id').looseString,
+          item.valueOrNull('name').looseString,
+          item.valueOrNull('arguments').looseString,
         )) {
           (final callId?, final name?, final arguments?) => CallItem(
             callId,

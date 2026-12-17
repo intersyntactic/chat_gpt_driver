@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:checked_json/checked_json.dart';
-
 import 'direct_http_client.dart';
+import 'few_words.dart';
 import 'loose_fields.dart';
+import 'responses_event.dart';
 
 /// OpenAI's sign-in server, where a code or a refresh token becomes tokens.
 final openAiTokenEndpoint = Uri.parse(
@@ -22,18 +22,14 @@ sealed class TokenReply {
   /// The reply to a token request: [status] and its [body]. Once both
   /// tokens are in it nothing else can fail it, since on a refresh the old
   /// refresh token is already dead: a field of the wrong kind reads as
-  /// absent.
+  /// absent, and text JSON can't carry is kept as U+FFFD. A token holding
+  /// U+FFFD is no token, since it could never be sent back.
   static TokenReply parse(int status, String body) {
-    JsonObject? json;
-    try {
-      json = JsonObject.decode(body);
-    } on FormatException {
-      json = null;
-    }
+    final json = decodeResponse(body);
     if (status != 200) {
       final (code, description) = switch ((
-        json?.stringLoosely('error'),
-        json?.stringLoosely('error_description'),
+        json?.valueOrNull('error').looseString,
+        json?.valueOrNull('error_description').looseString,
       )) {
         (final code?, final d?) => (code, d),
         (final code?, null) => (code, code),
@@ -46,20 +42,20 @@ sealed class TokenReply {
       );
     }
     return switch ((
-      json?.stringLoosely('access_token'),
-      json?.stringLoosely('refresh_token'),
+      json?.valueOrNull('access_token').looseString,
+      json?.valueOrNull('refresh_token').looseString,
     )) {
       (final access?, final refresh?)
-          when json != null && access.isNotEmpty && refresh.isNotEmpty =>
+          when json != null && _usable(access) && _usable(refresh) =>
         Tokens._(
           accessToken: access,
           refreshToken: refresh,
-          idToken: switch (json.stringLoosely('id_token')) {
+          idToken: switch (json.valueOrNull('id_token').looseString) {
             final t? when t.isNotEmpty => t,
             _ => null,
           },
-          expiresIn: json.numberLoosely('expires_in'),
-          scope: json.stringLoosely('scope'),
+          expiresIn: json.valueOrNull('expires_in').looseNumber,
+          scope: json.valueOrNull('scope').looseString,
           // Either of two kinds, so read as it came.
           earliestRefreshAt: _time(json.raw('earliest_refresh_at')),
         ),
@@ -70,6 +66,8 @@ sealed class TokenReply {
       ),
     };
   }
+
+  static bool _usable(String token) => token.isNotEmpty && !token.contains('�');
 
   /// Refresh-token errors that mean only a new sign-in helps.
   static const _deadRefresh = {
@@ -92,9 +90,7 @@ sealed class TokenReply {
 
   static const _maxEpochSeconds = 8640000000000;
 
-  /// A refusal is kept for good, so a few words, not a body.
-  static String _words(String text) =>
-      text.length <= 200 ? text : '${text.substring(0, 200)}…';
+  static String _words(String text) => fewWords(text);
 }
 
 /// Both tokens, neither empty, and what came with them. Only

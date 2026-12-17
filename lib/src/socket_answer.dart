@@ -5,7 +5,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 /// One JSON line the driver writes back on its socket: a piece of the reply
 /// while it streams, then the whole outcome, last.
 ///
-/// The deployed airlock reads these lines as is_outcome_vocabulary 0.1's
+/// The deployed flight director reads these lines as is_outcome_vocabulary 0.1's
 /// `ProgramMessage`, so their JSON is exactly that:
 /// `{"kind":"reported","progress":…}` and `{"kind":"finished","outcome":…}`.
 sealed class SocketAnswerLine {
@@ -27,12 +27,12 @@ sealed class SocketAnswerLine {
     }
     return switch (kind) {
       _LineKind.reported => ReplyPieceLine(
-        ReplyArriving.fromJson(object.raw(kind.field)),
+        ModelTextArriving.fromJson(object.raw('progress')),
       ),
       _LineKind.finished => OutcomeLine(
         Outcome.fromJson(
-          object.value(kind.field),
-          (output) => ModelReply.fromJson(output.toJson()),
+          object.value('outcome'),
+          (output) => ModelOutput.fromJson(output.toJson()),
         ),
       ),
     };
@@ -43,7 +43,7 @@ sealed class SocketAnswerLine {
 final class ReplyPieceLine extends SocketAnswerLine {
   const ReplyPieceLine(this.piece);
 
-  final ReplyArriving piece;
+  final ModelTextArriving piece;
 
   @override
   JsonObject toJson() => JsonObject.of({
@@ -56,7 +56,7 @@ final class ReplyPieceLine extends SocketAnswerLine {
 final class OutcomeLine extends SocketAnswerLine {
   const OutcomeLine(this.outcome);
 
-  final Outcome<ModelReply> outcome;
+  final Outcome<ModelOutput> outcome;
 
   @override
   JsonObject toJson() => JsonObject.of({

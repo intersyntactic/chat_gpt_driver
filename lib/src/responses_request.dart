@@ -6,84 +6,31 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'prompt_cache_key.dart';
 
 /// The whole Responses API body for one call. The driver writes everything
-/// but the turns itself, so the model called is only ever the one decided.
+/// itself, `input` built from [request] with its tools, so the model called
+/// is only ever the one decided, and the same request gives the same bytes
+/// every time, since a replay is matched byte for byte.
 ///
-/// [request] takes one of two shapes:
-/// - a `{tools, turns}` [ModelRequest], from which `input` is built, tools
-///   and all, the same bytes for the same request every time, since a replay
-///   is matched byte for byte;
-/// - a JSON array, the Responses `input` itself, spliced into the body as
-///   its own bytes; a POST sends those bytes, a socket re-encodes them.
-///
-/// A request that is neither is a [FormatException] saying why. [effort],
-/// when given, goes in a `{tools, turns}` body only: an input array's body
-/// holds nothing beyond what the airlock approved. [key] is the conversation's
-/// [PromptCacheKey], in the body as `prompt_cache_key` and for the caller
-/// to send as the `session-id` header.
+/// [effort] is sent as `reasoning.effort`, spelt as given; a level the
+/// model doesn't take fails the call at OpenAI. With none sent, the model
+/// may not reason at all. A request with no items is a [FormatException].
+/// [key] is the conversation's [PromptCacheKey], in the body as
+/// `prompt_cache_key` and for the caller to send as the `session-id`
+/// header.
 ({String body, PromptCacheKey key}) responsesBody(
   ModelName model,
   String systemPrompt,
-  String request, {
+  ModelRequest request, {
   Effort? effort,
 }) {
-  final Object? json;
-  try {
-    json = decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(request);
-  } on FormatException catch (e) {
-    throw FormatException('request is not JSON the driver reads: ${e.message}');
-  }
-  return switch (json) {
-    List<Object?>(isEmpty: true) => throw const FormatException(
-      'request is an empty input',
-    ),
-    final List<Object?> list => () {
-      final items = _objects(list);
-      if (items == null) {
-        throw const FormatException(
-          'request holds an input item that is not an object',
-        );
-      }
-      final key = PromptCacheKey.ofConversation(model, systemPrompt, items);
-      return (
-        body:
-            '{"model":${jsonEncode(model.value)},'
-            '"instructions":${jsonEncode(systemPrompt)},'
-            '"store":false,"stream":true,'
-            '"prompt_cache_key":${jsonEncode(key.value)},'
-            '"input":$request}',
-        key: key,
-      );
-    }(),
-    _ when JsonObject.parse(json) != null => _fromTurns(
-      model,
-      systemPrompt,
-      ModelRequest.decode(request),
-      effort,
-    ),
-    _ => throw const FormatException(
-      'request is neither {tools, turns} nor an input array',
-    ),
-  };
-}
-
-/// [effort] is sent as `reasoning.effort`, spelt as given; a level the
-/// model doesn't take fails the call at OpenAI. With none sent, the model
-/// may not reason at all.
-({String body, PromptCacheKey key}) _fromTurns(
-  ModelName model,
-  String systemPrompt,
-  ModelRequest request,
-  Effort? effort,
-) {
-  if (request.turns.isEmpty) {
-    throw const FormatException('request has no turns');
+  if (request.items.isEmpty) {
+    throw const FormatException('request has no items');
   }
   final named = {for (final t in request.namedTools) t.name: t};
   final input = <JsonObject>[
     if (request.tools.isNotEmpty) _toolsFromHere(request.tools),
     if (request.namedTools.isNotEmpty)
       _message(_Role.developer, namedToolsNote(request.namedTools)),
-    for (final turn in request.turns)
+    for (final turn in request.items)
       ...switch (turn) {
         UserSaid(:final text) => [_message(_Role.user, text)],
         AgentSaid(:final text) => [_message(_Role.assistant, text)],
@@ -151,14 +98,14 @@ String namedToolsNote(List<OfferedTool> namedTools) =>
     '${[for (final t in namedTools) t.name.value].join(', ')}.';
 
 /// [reply] as the input items the next request carries it as, once the
-/// caller has turned it into a turn: a [FinishedReply] as [AgentSaid], a
-/// [ProposedToolCalls] as [AgentCalledTools]. Null for a [CutOffReply],
+/// caller has turned it into a turn: a [FinishedModelOutput] as [AgentSaid], a
+/// [ProposedToolCalls] as [AgentCalledTools]. Null for a [CutOffModelOutput],
 /// which no request is known to carry back as it came.
-List<JsonObject>? replyItems(ModelReply reply) => switch (reply) {
-  FinishedReply(:final text) => [_message(_Role.assistant, text)],
+List<JsonObject>? replyItems(ModelOutput reply) => switch (reply) {
+  FinishedModelOutput(:final text) => [_message(_Role.assistant, text)],
   ProposedToolCalls(:final text, :final calls, :final continuation) =>
     _calledTools(text, calls, continuation),
-  CutOffReply() => null,
+  CutOffModelOutput() => null,
 };
 
 List<JsonObject> _calledTools(
@@ -207,10 +154,10 @@ List<JsonObject>? _objects(List<Object?> list) {
 /// error flag, so every output starts with one of these lines, written by
 /// the driver alone. The first line is always the driver's, never the
 /// tool's text, so a fetched page that says "refused" can't pass as the
-/// airlock refusing.
+/// flight director refusing.
 const ranLine = '[tool ran]';
 const failedLine = '[tool failed]';
-const refusedLine = '[refused by the airlock: nothing ran]';
+const refusedLine = '[refused by the flight director: nothing ran]';
 
 /// [result] as `function_call_output` text. A result with images sends this
 /// as its first item, ahead of the images.

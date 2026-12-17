@@ -58,10 +58,10 @@ void main() {
       cam,
       ModelName.parse('gpt-6.1-sol')!,
       'You are Cam.',
-      '[{"role":"user","content":"Hi"}]',
+      ModelRequest(tools: const [], items: const [UserSaid('Hi')]),
       effort: null,
     );
-    final reply = (outcome as Ran<ModelReply>).output;
+    final reply = (outcome as Ran<ModelOutput>).output;
     expect(reply.text, 'Hello');
     expect(reply.planUsage, isNull, reason: 'no rate-limit headers came');
   });
@@ -113,10 +113,10 @@ void main() {
       cam,
       ModelName.parse('gpt-6.1-sol')!,
       'You are Cam.',
-      '[{"role":"user","content":"Hi"}]',
+      ModelRequest(tools: const [], items: const [UserSaid('Hi')]),
       effort: null,
     );
-    final reply = (outcome as Ran<ModelReply>).output;
+    final reply = (outcome as Ran<ModelOutput>).output;
     expect(
       reply.planUsage,
       PlanUsage.of(
@@ -173,7 +173,7 @@ void main() {
       cam,
       ModelName.parse('gpt-6.1-sol')!,
       'You are Cam.',
-      '[{"role":"user","content":"Hi"}]',
+      ModelRequest(tools: const [], items: const [UserSaid('Hi')]),
       effort: null,
     );
     expect((outcome as StoppedPartway).why, contains('HTTP 429'));

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart' show UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 import 'package:test/test.dart';
@@ -20,18 +21,18 @@ Future<File> freshSocket() async {
   return File('${dir.path}/s');
 }
 
-/// The caller's side of the socket, as the airlock holds its own: one call
+/// The caller's side of the socket, as the flight director holds its own: one call
 /// in, then one JSON line per message until the finished one. A caller the
 /// driver hangs up on, which may happen before the call is even written,
 /// gets null.
-Future<(Outcome<ModelReply>?, List<ReplyArriving>)> callOverSocket(
+Future<(Outcome<ModelOutput>?, List<ModelTextArriving>)> callOverSocket(
   File socket,
   ModelSignInName signIn,
   ModelName model,
   String systemPrompt,
   String request,
 ) async {
-  final reported = <ReplyArriving>[];
+  final reported = <ModelTextArriving>[];
   try {
     final s = await Socket.connect(
       InternetAddress(socket.path, type: InternetAddressType.unix),

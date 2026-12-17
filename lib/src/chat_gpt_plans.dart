@@ -7,6 +7,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'direct_http_client.dart';
+import 'few_words.dart';
 import 'loose_fields.dart';
 import 'plan_socket.dart';
 import 'plan_usage_headers.dart';
@@ -21,12 +22,11 @@ import 'sign_in_file.dart';
 /// none opens. Whoever handed it the call, the socket or the logbook, it
 /// knows nothing of.
 ///
-/// `request` is a `{tools, turns}` request, from which the body's `input` is
-/// built, tools and all, or a JSON array that is the `input` itself
-/// ([responsesBody]), its exact bytes only in a POST: a socket re-encodes
-/// the body, and a continuation sends only the items added since. The rest of the body is written
-/// here, so the model called is only ever the one decided. A reply that
-/// calls tools is a [ProposedToolCalls]: nothing here runs a tool.
+/// The body's `input` is built from the call's [ModelRequest], tools and
+/// all ([responsesBody]); a continuation sends only the items added since.
+/// The rest of the body is written here, so the model called is only ever
+/// the one decided. A reply that calls tools is a [ProposedToolCalls]:
+/// nothing here runs a tool.
 final class ChatGptPlans {
   /// Asks as the sign-ins in [signIns] at [endpoint], the Responses API by
   /// default, always reached directly, never through a proxy. [limit] is
@@ -158,20 +158,20 @@ final class ChatGptPlans {
   static void _silent(String _) {}
 
   /// Asks [model] as [signIn], with [systemPrompt] and [request], at
-  /// [effort] (none sent when null; a `{tools, turns}` call only). [report]
+  /// [effort] (none sent when null). [report]
   /// gets each piece of the reply as it streams.
   ///
   /// Everything before the send, over a socket or as a POST, is
   /// [NothingRan]: no request has left. From the send on, a failure is
   /// [StoppedPartway], whatever the status: the conversation may have
   /// reached OpenAI, and the plan's allowance may be spent.
-  Future<Outcome<ModelReply>> ask(
+  Future<Outcome<ModelOutput>> ask(
     ModelSignInName signIn,
     ModelName model,
     String systemPrompt,
-    String request, {
+    ModelRequest request, {
     required Effort? effort,
-    void Function(ReplyArriving piece) report = _dropPiece,
+    void Function(ModelTextArriving piece) report = _dropPiece,
   }) async {
     final file = _signIns[signIn];
     if (file == null) return NothingRan('no model sign-in $signIn');
@@ -257,7 +257,7 @@ final class ChatGptPlans {
     }
   }
 
-  static void _dropPiece(ReplyArriving _) {}
+  static void _dropPiece(ModelTextArriving _) {}
 
   static ModelUsage? _usage(Spent? spent, int? contextWindow) =>
       switch (spent) {
@@ -307,13 +307,18 @@ final class ChatGptPlans {
         _log('$signIn: models: HTTP ${response.statusCode}');
         return null;
       }
-      final models = JsonObject.parse(
-        decodeJsonRefusingDuplicateKeysAndUnsafeIntegers(text),
-      )?.listLoosely('models');
+      final models = decodeResponse(text)?.valueOrNull('models').looseList;
+      if (models == null) {
+        _log('$signIn: models: no list of models in the reply');
+        return null;
+      }
       final windows = <String, int>{
-        for (final m in models ?? const <Object?>[])
-          if (JsonObject.parse(m) case final m?)
-            if ((m.stringLoosely('slug'), m.integerLoosely('context_window'))
+        for (final m in models)
+          if (m.looseObject case final m?)
+            if ((
+                  m.valueOrNull('slug').looseString,
+                  m.valueOrNull('context_window').looseInteger,
+                )
                 case (final slug?, final window?))
               slug: window,
       };
@@ -345,7 +350,7 @@ final class ChatGptPlans {
     HttpClient http,
     AccessToken token,
     ({String body, PromptCacheKey key}) built,
-    void Function(ReplyArriving piece) report,
+    void Function(ModelTextArriving piece) report,
     String call,
   ) async {
     final request = await http.postUrl(_endpoint);
@@ -375,7 +380,7 @@ final class ChatGptPlans {
   ({Future<_Read> read, SentRequest sent}) _overSocket(
     PlanSocket socket,
     String body,
-    void Function(ReplyArriving piece) report,
+    void Function(ModelTextArriving piece) report,
     String call,
   ) {
     final (:events, :sent) = socket.send(JsonObject.decode(body));
@@ -393,7 +398,7 @@ final class ChatGptPlans {
   Future<_Read> _read(
     Stream<JsonObject?> events,
     PlanUsage? plan,
-    void Function(ReplyArriving piece) report,
+    void Function(ModelTextArriving piece) report,
     String call,
   ) async {
     final done = <int, OutputItem>{};
@@ -411,7 +416,7 @@ final class ChatGptPlans {
       switch (ResponsesEvent.parse(data)) {
         case TextArriving(:final text):
           arrived.write(text);
-          report(ReplyArriving(text));
+          report(ModelTextArriving(text));
         case ItemDone(:final index, :final item):
           done[index] = item;
         case Completed(:final output, :final spent, :final id):
@@ -429,7 +434,7 @@ final class ChatGptPlans {
           final text = _textOf(itemsOf(output));
           return (
             finish: (Future<int?> window) async => Ran(
-              CutOffReply(
+              CutOffModelOutput(
                 text: text,
                 usage: _usage(spent, await window),
                 planUsage: plan,
@@ -471,7 +476,7 @@ final class ChatGptPlans {
   }
 
   /// A finisher for an outcome that needs no context window.
-  static _FinishesOutcome _failed(Outcome<ModelReply> outcome) =>
+  static _FinishesOutcome _failed(Outcome<ModelOutput> outcome) =>
       (_) async => outcome;
 
   /// How much of a whole call's output was reasoning, which [ModelUsage]
@@ -490,8 +495,8 @@ final class ChatGptPlans {
   ].join();
 
   /// A whole reply: [ProposedToolCalls] when the model called any tool,
-  /// carrying its reasoning items as they came, else [FinishedReply].
-  Outcome<ModelReply> _reply(
+  /// carrying its reasoning items as they came, else [FinishedModelOutput].
+  Outcome<ModelOutput> _reply(
     List<OutputItem> items,
     ModelUsage? usage,
     PlanUsage? plan,
@@ -502,7 +507,8 @@ final class ChatGptPlans {
     for (final item in items) {
       if (item case CallItem(:final callId, :final name, :final arguments)) {
         final id = ToolCallId.parse(callId);
-        final input = ToolInput.parse(arguments);
+        final input =
+            ToolInput.parse(arguments) ?? ToolInput.parse(_replaced(arguments));
         if (id == null || input == null) {
           _log('$call: unusable function_call: ${_clip('$callId $arguments')}');
           return StoppedPartway(
@@ -520,7 +526,9 @@ final class ChatGptPlans {
       }
     }
     if (calls.isEmpty) {
-      return Ran(FinishedReply(text: text, usage: usage, planUsage: plan));
+      return Ran(
+        FinishedModelOutput(text: text, usage: usage, planUsage: plan),
+      );
     }
     final reasoning = [
       for (final item in items)
@@ -539,6 +547,16 @@ final class ChatGptPlans {
     );
   }
 
+  /// [arguments], JSON the model wrote, written again with U+FFFD in place
+  /// of each lone surrogate and noncharacter, which an escape inside it can
+  /// hold; the model already sent them, so they are kept, not refused.
+  /// Unchanged when it is not a JSON object.
+  static String _replaced(String arguments) =>
+      switch (decodeResponse(arguments)) {
+        final json? => jsonEncode(json),
+        null => arguments,
+      };
+
   /// Each header that came once, by its lower-case name.
   static Map<String, String> _singleHeaders(HttpHeaders headers) {
     final single = <String, String>{};
@@ -551,23 +569,19 @@ final class ChatGptPlans {
   /// `: <code>: <message>` from an error body, such as
   /// `subscription_sharing_usage_limit_exceeded`, or nothing.
   static String _errorOf(String text) {
-    final JsonObject json;
-    try {
-      json = JsonObject.decode(text);
-    } on FormatException {
-      return '';
-    }
-    final error = json.objectLoosely('error');
+    final json = decodeResponse(text);
+    if (json == null) return '';
+    final error = json.valueOrNull('error').looseObject;
     final said = switch ((
-      error?.stringLoosely('code'),
-      error?.stringLoosely('message'),
+      error?.valueOrNull('code').looseString,
+      error?.valueOrNull('message').looseString,
     )) {
       (final code?, final m?) => '$code: $m',
       (null, final m?) => m,
-      (_, null) => json.stringLoosely('detail'),
+      (_, null) => json.valueOrNull('detail').looseString,
     };
     if (said == null) return '';
-    return ': ${said.length <= 200 ? said : '${said.substring(0, 200)}…'}';
+    return ': ${fewWords(said)}';
   }
 
   static String _clip(String s) =>
@@ -576,7 +590,7 @@ final class ChatGptPlans {
 
 /// Finishes a call's outcome, given the plan's context window as it is
 /// still being looked up; only a whole reply waits for it.
-typedef _FinishesOutcome = Future<Outcome<ModelReply>> Function(
+typedef _FinishesOutcome = Future<Outcome<ModelOutput>> Function(
   Future<int?> contextWindow,
 );
 
