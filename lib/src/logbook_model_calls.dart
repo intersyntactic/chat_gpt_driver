@@ -21,9 +21,6 @@ import 'chat_gpt_plans.dart';
 /// never takes a call allowed to another model driver.
 final chatGptDriver = ModelDriver.named(DriverName.parse('chat-gpt-driver')!)!;
 
-/// How [chatGptDriver] reads decisions: a model driver serves every suit.
-final _reader = DriverSharedBySuits.model(chatGptDriver);
-
 /// A model call the flight director allowed [chatGptDriver], as its decision
 /// entry holds it. It's small on purpose: the take loop keeps every allow it
 /// sees for the life of the process, so the texts are read only when the
@@ -50,11 +47,10 @@ final class ModelCallToTake {
   final CallSettingsGranted granted;
 
   /// [entry] read as a model call allowed to [chatGptDriver]. Null when it is
-  /// not a decision, is a deny, or is an allow to another driver or another
-  /// wearing, all of which are ordinary; also null, with why given to [log],
-  /// when it is a decision that can't be read, or an allow to
-  /// [chatGptDriver] that is not a model call on
-  /// a trajectory's chain, since the driver can do nothing with either and
+  /// not a decision, is a deny, or is an allow to another driver, all of which
+  /// are ordinary; also null, with why given to [log], when it is a decision
+  /// that can't be read, or an allow to [chatGptDriver] that is not a model
+  /// call on a trajectory's chain, since the driver can do nothing with either and
   /// the flight director ends an allow at its valid-until.
   ///
   /// The one place a decision is read, so a change to the decision's shape
@@ -68,16 +64,14 @@ final class ModelCallToTake {
     try {
       decided = FlightDirectorDecisionOnAction.readForDriver(
         entry.body,
-        _reader,
+        chatGptDriver,
       );
     } on FormatException catch (e) {
       log('decision ${entry.id.hex}: unreadable: ${e.message}');
       return null;
     }
     return switch ((decided, entry.trajectory)) {
-      // A model driver is shared by every suit, so no allow to it is for
-      // another wearing.
-      (NotForThisDriver() || NotForThisWearing(), _) => null,
+      (NotForThisDriver(), _) => null,
       (
         ForThisDriver(
           entry: FlightDirectorDecisionOnAction(:final proposed),
