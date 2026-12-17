@@ -15,7 +15,7 @@ import 'chat_gpt_plans.dart';
 import 'sign_in_file.dart';
 import 'socket_answer.dart';
 
-/// The ChatGPT driver as a service on a Unix socket, for the airlock's user
+/// The ChatGPT driver as a service on a Unix socket, for the flight director.s user
 /// alone: each call it is handed goes to the model through [ChatGptPlans].
 ///
 /// A caller connects, writes one call as JSON and closes its side:
@@ -79,7 +79,8 @@ final class ChatGptDriver {
 
   static void _silent(String _) {}
 
-  /// A whole trajectory as an input array fits well inside this.
+  /// A whole call, its system prompt and a trajectory's items, fits well
+  /// inside this.
   static const maxCall = 16 << 20;
 
   static Future<ServerSocket> _bind(File socket) async {

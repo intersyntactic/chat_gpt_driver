@@ -5,7 +5,7 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:test/test.dart';
 
-/// The bytes the airlock's socket reader reads. A StoppedPartway with no
+/// The bytes the flight director's socket reader reads. A StoppedPartway with no
 /// `done` has no `done` key, which is_outcome_vocabulary 0.2's reader takes
 /// as null.
 void main() {

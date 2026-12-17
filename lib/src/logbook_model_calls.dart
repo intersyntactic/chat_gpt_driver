@@ -50,9 +50,10 @@ final class ModelCallToTake {
   final CallSettingsGranted granted;
 
   /// [entry] read as a model call allowed to [chatGptDriver]. Null when it is
-  /// not a decision, is a deny, or is an allow to another driver, all of which
-  /// are ordinary; also null, with why given to [log], when it is a decision
-  /// that can't be read, or an allow to [chatGptDriver] that is not a model call on
+  /// not a decision, is a deny, or is an allow to another driver or another
+  /// wearing, all of which are ordinary; also null, with why given to [log],
+  /// when it is a decision that can't be read, or an allow to
+  /// [chatGptDriver] that is not a model call on
   /// a trajectory's chain, since the driver can do nothing with either and
   /// the flight director ends an allow at its valid-until.
   ///
@@ -206,9 +207,8 @@ const maxTexts = 16 << 20;
 /// [ModelRequestFromPieces] entry, then each piece, each on [call]'s own
 /// trajectory's chain as the logbook says, each text joined and checked
 /// against its sha256, and the request read as a `{tools, items}`
-/// [ModelRequest]: the logbook carries no other form, and an input array
-/// would go out without the granted effort. [NothingRan] with why when any
-/// of that fails, since nothing has been sent.
+/// [ModelRequest], the only form the logbook carries. [NothingRan] with why
+/// when any of that fails, since nothing has been sent.
 ///
 /// This check does not rely on the flight director having made it: it is the last
 /// one before the call leaves the machine.
@@ -277,13 +277,13 @@ readModelRequestTexts(ModelCallToTake call, GetsEntry get) async {
       case NothingRan(:final why) || StoppedPartway(:final why):
         return NothingRan('request: $why');
     }
-    final ModelRequest turns;
+    final ModelRequest modelRequest;
     try {
-      turns = ModelRequest.decode(requestText);
+      modelRequest = ModelRequest.decode(requestText);
     } on FormatException catch (e) {
       return NothingRan('request: not a {tools, items} request: ${e.message}');
     }
-    return Ran((systemPrompt: systemPrompt, request: turns));
+    return Ran((systemPrompt: systemPrompt, request: modelRequest));
   } on ReadFailure catch (e) {
     return NothingRan('could not read the model request: $e');
   }

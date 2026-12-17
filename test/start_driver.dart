@@ -21,7 +21,7 @@ Future<File> freshSocket() async {
   return File('${dir.path}/s');
 }
 
-/// The caller's side of the socket, as the airlock holds its own: one call
+/// The caller's side of the socket, as the flight director holds its own: one call
 /// in, then one JSON line per message until the finished one. A caller the
 /// driver hangs up on, which may happen before the call is even written,
 /// gets null.

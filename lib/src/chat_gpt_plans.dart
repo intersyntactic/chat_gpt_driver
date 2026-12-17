@@ -308,8 +308,12 @@ final class ChatGptPlans {
         return null;
       }
       final models = decodeResponse(text)?.valueOrNull('models').looseList;
+      if (models == null) {
+        _log('$signIn: models: no list of models in the reply');
+        return null;
+      }
       final windows = <String, int>{
-        for (final m in models ?? const <JsonValue>[])
+        for (final m in models)
           if (m.looseObject case final m?)
             if ((
                   m.valueOrNull('slug').looseString,

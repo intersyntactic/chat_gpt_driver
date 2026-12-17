@@ -112,6 +112,10 @@ void main() {
       ('an empty access token', '{"access_token":"","refresh_token":"r"}'),
       ('an empty refresh token', '{"access_token":"a","refresh_token":""}'),
       ('a token that is not text', '{"access_token":1,"refresh_token":"r"}'),
+      (
+        'a token JSON cannot carry',
+        r'{"access_token":"a","refresh_token":"r\uDEAD"}',
+      ),
     ]) {
       test('$why is no tokens', () {
         expect(
@@ -120,6 +124,28 @@ void main() {
         );
       });
     }
+
+    test('a field JSON cannot carry does not lose the tokens', () {
+      final t = TokenReply.parse(
+        200,
+        r'{"access_token":"a","refresh_token":"r","scope":"x \uDEAD"}',
+      ) as Tokens;
+      expect((t.accessToken, t.refreshToken), ('a', 'r'));
+      expect(t.scopes, ['x', '�']);
+    });
+
+    test('a dead refresh token is read past a description JSON cannot '
+        'carry', () {
+      expect(
+        TokenReply.parse(
+          400,
+          r'{"error":"refresh_token_expired","error_description":"￿"}',
+        ),
+        isA<TokenRefused>()
+            .having((r) => r.code, 'code', 'refresh_token_expired')
+            .having((r) => r.signInAgain, 'signInAgain', isTrue),
+      );
+    });
 
     test('a dead refresh token asks for a new sign-in', () {
       final reply = TokenReply.parse(

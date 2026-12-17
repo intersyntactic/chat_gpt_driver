@@ -5,7 +5,7 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 /// One JSON line the driver writes back on its socket: a piece of the reply
 /// while it streams, then the whole outcome, last.
 ///
-/// The deployed airlock reads these lines as is_outcome_vocabulary 0.1's
+/// The deployed flight director reads these lines as is_outcome_vocabulary 0.1's
 /// `ProgramMessage`, so their JSON is exactly that:
 /// `{"kind":"reported","progress":…}` and `{"kind":"finished","outcome":…}`.
 sealed class SocketAnswerLine {

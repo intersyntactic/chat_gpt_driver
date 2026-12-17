@@ -2,11 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:checked_json/checked_json.dart';
-
 import 'direct_http_client.dart';
 import 'few_words.dart';
 import 'loose_fields.dart';
+import 'responses_event.dart';
 
 /// OpenAI's sign-in server, where a code or a refresh token becomes tokens.
 final openAiTokenEndpoint = Uri.parse(
@@ -23,14 +22,10 @@ sealed class TokenReply {
   /// The reply to a token request: [status] and its [body]. Once both
   /// tokens are in it nothing else can fail it, since on a refresh the old
   /// refresh token is already dead: a field of the wrong kind reads as
-  /// absent.
+  /// absent, and text JSON can't carry is kept as U+FFFD. A token holding
+  /// U+FFFD is no token, since it could never be sent back.
   static TokenReply parse(int status, String body) {
-    JsonObject? json;
-    try {
-      json = JsonObject.decode(body);
-    } on FormatException {
-      json = null;
-    }
+    final json = decodeResponse(body);
     if (status != 200) {
       final (code, description) = switch ((
         json?.valueOrNull('error').looseString,
@@ -51,7 +46,7 @@ sealed class TokenReply {
       json?.valueOrNull('refresh_token').looseString,
     )) {
       (final access?, final refresh?)
-          when json != null && access.isNotEmpty && refresh.isNotEmpty =>
+          when json != null && _usable(access) && _usable(refresh) =>
         Tokens._(
           accessToken: access,
           refreshToken: refresh,
@@ -71,6 +66,8 @@ sealed class TokenReply {
       ),
     };
   }
+
+  static bool _usable(String token) => token.isNotEmpty && !token.contains('�');
 
   /// Refresh-token errors that mean only a new sign-in helps.
   static const _deadRefresh = {

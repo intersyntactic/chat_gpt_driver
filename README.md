@@ -208,10 +208,11 @@ CHAT_GPT_DRIVER_SOCKET=/run/intersyntactic-chat-gpt-driver/chat-gpt-driver.sock 
 
 The unit needs `StateDirectory=intersyntactic-chat-gpt-driver` with
 `StateDirectoryMode=0700`, which keeps the sign-ins from everyone else
-whatever their files' modes. The airlock reaches the socket through
+whatever their files' modes. The flight director, whose user is
+`airlock`, reaches the socket through
 `Group=`, a callers group it joins, with
 `RuntimeDirectoryMode=0750` and `UMask=0007`, so the socket is
-group-writable. (`UMask=0077` would leave the airlock unable to connect.)
+group-writable. (`UMask=0077` would leave the flight director unable to connect.)
 Run one instance per state directory: refreshes are one at a time within a
 process, not across processes.
 
@@ -256,5 +257,5 @@ line per message and closes:
 ← {"kind":"finished","outcome":{"kind":"nothingRan","why":"not a call: `signIn` is not a string"}}
 ```
 
-The package holds no client for this wire: each caller, the airlock
+The package holds no client for this wire: each caller, the flight director
 included, writes its own, and holds no secret.
