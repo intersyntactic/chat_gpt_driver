@@ -5,7 +5,7 @@ import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'credential.dart';
-import 'openai_accounts.dart';
+import 'openai_tokens.dart';
 
 /// Swaps a credential's refresh token for new tokens at OpenAI.
 typedef RefreshesTokens = Future<TokenReply> Function(
