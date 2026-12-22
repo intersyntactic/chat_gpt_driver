@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
 
-import 'openai_accounts.dart';
+import 'openai_tokens.dart';
 
 /// A secret that gives access to a ChatGPT plan. Each kind is a way to
 /// hold that access, so a new kind is a new case here, never a change to the caller.
@@ -47,8 +47,8 @@ enum _CredentialKind {
       {for (final k in values) k.wireName: k}[wireName];
 }
 
-/// One "Sign in with ChatGPT" (OAuth with PKCE), owned by one host. Its
-/// refresh token rotates on every refresh and the old one dies, so this is
+/// The tokens from one "Sign in with ChatGPT" (OAuth with PKCE), owned by
+/// one host. Its refresh token rotates on every refresh and the old one dies, so this is
 /// state: each refresh gives a new [ChatGptOAuthCredential] that replaces the last.
 final class ChatGptOAuthCredential extends Credential {
   const ChatGptOAuthCredential._({
