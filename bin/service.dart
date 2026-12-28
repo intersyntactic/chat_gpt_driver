@@ -36,6 +36,12 @@
 /// every call, so a rehearsal can prove the binary, sandbox and socket
 /// without ever holding a live credential.
 ///
+/// `--check`, with a unit's environment, makes every check the unit makes
+/// before it reaches the logbook, prints one line starting [_checkPassed] and
+/// exits 0, or exits 78 saying why the unit would not start. It connects to
+/// nothing, writes nothing and refreshes no credential, so a deploy can run
+/// it on the live state directory, mounted read-only, with no network.
+///
 /// Exits 78 when it cannot start as configured, or when the logbook refuses
 /// its serving entry or its subscription, which a restart would not change.
 /// Closes cleanly on SIGTERM or SIGINT.
@@ -53,7 +59,18 @@ import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName, UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 
-Future<void> main() async {
+/// What a passed check's line starts with. infra's deploy matches it.
+const _checkPassed =
+    'check passed: would take model calls allowed to chat-gpt-driver from '
+    'the logbook';
+
+Future<void> main(List<String> args) async {
+  final check = switch (args) {
+    [] => false,
+    // wire-ok: the program's one flag, read once here.
+    ['--check'] => true,
+    _ => _fail('usage: chat_gpt_driver [--check]'),
+  };
   // Watched before anything else, so a stop during start-up is caught
   // rather than killing the process before it can close.
   final stop = _stopSignal();
@@ -90,13 +107,24 @@ Future<void> main() async {
     }
   }
   switch (env['DRIVER_NAME']) {
+    case null when check:
+      _fail('DRIVER_NAME is not set; --check checks a unit');
     case null:
       await _serveTheSocket(env, credentials, stop);
     case final name when DriverName.parse(name) == chatGptDriver.name:
-      await _takeFromTheLogbook(env, credentials, stop);
-    case final name:
+      final unit = _unitSettings(env);
+      if (check) {
+        stdout.writeln(
+          '$_checkPassed as uid ${unit.user.number}, '
+          'accounts: ${credentials.keys.join(' ')}',
+        );
+        await stdout.flush();
+        exit(0);
+      }
+      await _takeFromTheLogbook(unit, credentials, stop);
+    case _:
       _fail(
-        'DRIVER_NAME is $name; this program serves only '
+        'DRIVER_NAME names another driver; this program serves only '
         '${chatGptDriver.name}',
       );
   }
@@ -148,11 +176,17 @@ Future<void> _serveTheSocket(
   exit(0);
 }
 
-Future<void> _takeFromTheLogbook(
-  Map<String, String> env,
-  Map<Account, CredentialFile> credentials,
-  Future<void> stop,
-) async {
+/// What a unit's environment says, and the user it runs as.
+typedef _UnitSettings = ({
+  UnitRun run,
+  UserId user,
+  String readSocket,
+  String writeSocket,
+});
+
+/// [env] read as a unit's, or the end of the program saying what is wrong
+/// with it: the settings a check and a start both read.
+_UnitSettings _unitSettings(Map<String, String> env) {
   for (final name in [
     'CHAT_GPT_DRIVER_SOCKET',
     'CHAT_GPT_DRIVER_CALLER',
@@ -168,15 +202,34 @@ Future<void> _takeFromTheLogbook(
     }
   }
   final run =
-      UnitRun.fromEnvironment(env) ??
-      _fail('INVOCATION_ID is not a run id (${env['INVOCATION_ID']})');
+      UnitRun.fromEnvironment(env) ?? _fail('INVOCATION_ID is not a run id');
   final [readSocket, writeSocket] = [
     for (final name in ['LOGBOOK_READ_SOCKET', 'LOGBOOK_WRITE_SOCKET'])
-      env[name] ?? _fail('$name is not set'),
+      switch (env[name]) {
+        null => _fail('$name is not set'),
+        final path when !File(path).isAbsolute => _fail(
+          '$name is not an absolute path',
+        ),
+        final path => path,
+      },
   ];
   final number = _ownUid();
   final user =
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
+  return (
+    run: run,
+    user: user,
+    readSocket: readSocket,
+    writeSocket: writeSocket,
+  );
+}
+
+Future<void> _takeFromTheLogbook(
+  _UnitSettings unit,
+  Map<Account, CredentialFile> credentials,
+  Future<void> stop,
+) async {
+  final (:run, :user, :readSocket, :writeSocket) = unit;
   final reader = LogbookReader(readSocket);
   final takeLoop = takeLoopOfAllowedModelCalls(
     entries: ModelCallTakeEntries(run, user, stdout.writeln),
@@ -187,7 +240,7 @@ Future<void> _takeFromTheLogbook(
     log: stdout.writeln,
   );
   stdout.writeln(
-    'taking model calls allowed to ${chatGptDriver.name} from the logbook as uid $number, '
+    'taking model calls allowed to ${chatGptDriver.name} from the logbook as uid ${user.number}, '
     'run ${run.id}, accounts: ${credentials.keys.join(' ')}',
   );
   // close() waits for the calls already being made and their outcomes, so a
