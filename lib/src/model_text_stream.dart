@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checked_json/checked_json.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show PostText;
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
     show WritesEntry;
 import 'package:is_logbook_client/is_logbook_client.dart';
@@ -18,8 +20,9 @@ import 'package:is_content_id/is_content_id.dart';
 /// process wrote for the same call, then writes the text in pieces, one
 /// write at a time: up to the last sentence end once [shortestGap] has
 /// passed since the piece before, or all there is once some of it has
-/// waited [longestWait]. Each entry is a root attached to the call's
-/// decision.
+/// waited [longestWait]. No piece is longer than [longestPiece], or one that
+/// couldn't be a post ([PostText]): blank text waits to lead the next piece.
+/// Each entry is a root attached to the call's decision.
 ///
 /// The call's outcome carries the whole reply, so nothing here may hold it
 /// up or fail it: [close] waits for nothing and drops the text not yet
@@ -52,6 +55,10 @@ final class ModelTextStream {
   /// The longest text waits for its sentence to end.
   static const longestWait = Duration(seconds: 2);
 
+  /// The most UTF-16 code units one piece holds, well under what a post's
+  /// shape is likely to admit; the rest goes in the pieces after it.
+  static const longestPiece = 1000;
+
   final EntryId _proposed;
   final EntryId _decision;
   final TakeNonce _nonce;
@@ -62,9 +69,9 @@ final class ModelTextStream {
   final Duration Function() _elapsed;
   final Timer Function(Duration delay, void Function() then) _startTimer;
 
-  /// The text not yet written, and when the oldest of it arrived.
-  var _waiting = '';
-  var _waitingSince = Duration.zero;
+  /// The text not yet written, in order, each part with when it arrived.
+  /// Blank text waiting alone counts from the text that follows it.
+  var _waiting = <({String text, Duration arrived})>[];
 
   /// When the last piece's write ended; null before the first.
   Duration? _lastPiece;
@@ -81,8 +88,14 @@ final class ModelTextStream {
   /// Adds [text], which has just arrived.
   void add(String text) {
     if (_ended || text.isEmpty) return;
-    if (_waiting.isEmpty) _waitingSince = _elapsed();
-    _waiting += text;
+    text = replaceNonInterchangeCharacters(text);
+    final before = _waitingText;
+    final arrived = _elapsed();
+    if (_isBlank(before)) {
+      _waiting = [(text: before + text, arrived: arrived)];
+    } else {
+      _waiting.add((text: text, arrived: arrived));
+    }
     _writeWhenDue();
   }
 
@@ -90,39 +103,70 @@ final class ModelTextStream {
   void close() {
     _ended = true;
     _timer?.cancel();
-    _waiting = '';
+    _waiting = [];
   }
+
+  String get _waitingText => [for (final part in _waiting) part.text].join();
+
+  static bool _isBlank(String text) => PostText.parse(text) == null;
 
   void _writeWhenDue() {
     _timer?.cancel();
-    if (_ended || _writing || _waiting.isEmpty) return;
+    final waiting = _waitingText;
+    if (_ended || _writing || _isBlank(waiting)) return;
     final now = _elapsed();
     if (_lastPiece case final last? when now - last < shortestGap) {
       _timer = _startTimer(shortestGap - (now - last), _writeWhenDue);
       return;
     }
-    final waited = now - _waitingSince;
-    final end = waited >= longestWait ? _waiting.length : _sentencesEnd();
-    if (end == 0) {
+    final most = waiting.substring(0, _wholeCharacters(waiting, longestPiece));
+    final sentences = most.substring(0, _sentencesEnd(most));
+    final waited = now - _waiting.first.arrived;
+    final String text;
+    if (waited >= longestWait) {
+      text = most;
+    } else if (!_isBlank(sentences)) {
+      text = sentences;
+    } else {
       _timer = _startTimer(longestWait - waited, _writeWhenDue);
       return;
     }
+    if (_isBlank(text)) return;
     final piece = ModelTextPiece.of(
       proposed: _proposed,
       decision: _decision,
       nonce: _nonce,
       seq: _nextSeq++,
-      text: replaceNonInterchangeCharacters(_waiting.substring(0, end)),
-    )!; // some text, made interchange text, and a seq from 1
-    _waiting = _waiting.substring(end);
-    _waitingSince = now;
+      text: text,
+    )!; // not blank, so interchange text and not empty, and a seq from 1
+    _drop(text.length);
     unawaited(_record(ModelTextPiece.kind, piece));
+  }
+
+  /// Takes the first [length] code units off what is waiting.
+  void _drop(int length) {
+    var left = length;
+    while (left > 0) {
+      final (:text, :arrived) = _waiting.removeAt(0);
+      if (text.length > left) {
+        _waiting.insert(0, (text: text.substring(left), arrived: arrived));
+      }
+      left -= text.length;
+    }
+  }
+
+  /// The longest prefix of [text] of at most [most] code units that doesn't
+  /// end inside a surrogate pair.
+  static int _wholeCharacters(String text, int most) {
+    if (text.length <= most) return text.length;
+    return text.codeUnitAt(most) & 0xFC00 == 0xDC00 ? most - 1 : most;
   }
 
   static final _sentenceEnd = RegExp(r'''[.!?…]["'”’)\]*_]*\s+|[。！？]|\n+''');
 
-  /// Where the last whole sentence waiting ends; 0 when none has.
-  int _sentencesEnd() => _sentenceEnd.allMatches(_waiting).lastOrNull?.end ?? 0;
+  /// Where the last whole sentence in [text] ends; 0 when none has.
+  static int _sentencesEnd(String text) =>
+      _sentenceEnd.allMatches(text).lastOrNull?.end ?? 0;
 
   /// Writes [entry], then the next piece when it is due. Never throws an
   /// Exception, since nothing awaits it.

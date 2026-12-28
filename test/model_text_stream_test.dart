@@ -173,6 +173,69 @@ void main() {
     ], List.generate(at.length, (i) => i));
   });
 
+  test(
+    'line breaks alone never go as a piece, but lead the next one',
+    () async {
+      final stream = start();
+      await pumpEventQueue();
+      stream.add('Here is the plan:\n');
+      await clock.pass(const Duration(seconds: 2));
+      stream.add('\n');
+      await clock.pass(const Duration(seconds: 5));
+      expect(texts(), ['Here is the plan:\n']);
+      stream.add('- pack');
+      expect(texts(), hasLength(1), reason: 'waits from when "- pack" arrived');
+      await clock.pass(const Duration(seconds: 2));
+      expect(texts(), ['Here is the plan:\n', '\n- pack']);
+    },
+  );
+
+  test(
+    'a line break waiting in front of unfinished text is no sentence',
+    () async {
+      final stream = start();
+      await pumpEventQueue();
+      stream.add('\n\nThen the next');
+      expect(texts(), isEmpty);
+      await clock.pass(const Duration(seconds: 2));
+      expect(texts(), ['\n\nThen the next']);
+    },
+  );
+
+  test('a long wait goes in pieces of at most the longest, whole characters '
+      'each', () async {
+    final stream = start();
+    await pumpEventQueue();
+    final long = 'a${'\u{1F600}' * 1200}';
+    stream.add(long);
+    await clock.pass(const Duration(seconds: 10));
+    expect(texts().join(), long);
+    expect(texts().length, 3);
+    for (final text in texts()) {
+      expect(text.length, lessThanOrEqualTo(ModelTextStream.longestPiece));
+      expect(isInterchangeText(text), isTrue);
+    }
+  });
+
+  test('text left after a sentence waits from when it arrived', () async {
+    final stream = start();
+    await pumpEventQueue();
+    stream.add('First. ');
+    await pumpEventQueue();
+    await clock.pass(const Duration(milliseconds: 100));
+    stream.add('Done. And then');
+    await clock.pass(const Duration(milliseconds: 900));
+    expect(texts(), ['First. ', 'Done. ']);
+    await clock.pass(const Duration(milliseconds: 1000));
+    expect(texts(), hasLength(2));
+    await clock.pass(const Duration(milliseconds: 100));
+    expect(texts(), ['First. ', 'Done. ', 'And then']);
+    expect(
+      at.last - const Duration(milliseconds: 100),
+      ModelTextStream.longestWait,
+    );
+  });
+
   test('one write at a time: text waits for the write before it', () async {
     final held = Completer<WriteResult>();
     answer = () => held.future;

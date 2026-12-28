@@ -212,7 +212,9 @@ call's decision, under the driver process's nonce, with a `seq` from 0:
   wrote for the same call;
 - then `model-text-piece`s, one write at a time: up to the last sentence end,
   or everything once some of it has waited 2 seconds, and never less than
-  1 second after the last piece's write ended.
+  1 second after the last piece's write ended. A piece is never blank, since
+  a blank post can't be sent, and holds at most 1,000 UTF-16 units; line
+  breaks alone wait to lead the next piece.
 
 The outcome carries the whole reply and never waits for a piece, so text not
 yet written when the reply ends isn't written. If the logbook refuses a write

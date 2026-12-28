@@ -19,6 +19,7 @@ dependencies:
   is_account_vocabulary: ^0.2.0
   is_agent_loop_entries: ^0.6.0
   is_content_id: ^0.2.1
+  is_conversation_vocabulary: ^0.17.0
   is_driver_unit_take_loop: ^0.11.0
   is_driver_vocabulary: ^0.1.0
   is_flight_director_entries: ^0.6.0
@@ -31,7 +32,6 @@ dependencies:
 
 dev_dependencies:
   is_action_vocabulary: ^0.6.0
-  is_conversation_vocabulary: ^0.17.0
   is_driver_version_check: ^0.11.0
   is_flight_rules: ^0.34.0
   is_logbook_service: ^0.18.0
