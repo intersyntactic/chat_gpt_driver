@@ -10,7 +10,9 @@ import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_content_id/is_content_id.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show DriverProcessServing, ModelDriver, UnitRun;
+    show DriverProcessServing, UnitRun;
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart'
+    show ModelDriver;
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_flight_rules/is_flight_rules.dart' show RefusedByRules;
 import 'package:is_logbook_client/is_logbook_client.dart';

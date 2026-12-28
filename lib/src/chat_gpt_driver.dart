@@ -159,7 +159,7 @@ final class ChatGptDriver {
         call.systemPrompt,
         request,
         effort: _reasoningEffort,
-        report: (piece) => _write(socket, ReplyPieceLine(piece)),
+        report: (text) => _write(socket, ReplyPieceLine(text)),
       );
       _write(socket, OutcomeLine(outcome));
       await socket.close();
@@ -184,8 +184,8 @@ final class ChatGptDriver {
       _log('a line JSON can\'t carry: ${e.runtimeType}');
       encoded = jsonEncode(
         switch (line) {
-          ReplyPieceLine(:final piece) => ReplyPieceLine(
-            ModelTextArriving(replaceNonInterchangeCharacters(piece.text)),
+          ReplyPieceLine(:final text) => ReplyPieceLine(
+            replaceNonInterchangeCharacters(text),
           ),
           OutcomeLine(outcome: NothingRan()) => const OutcomeLine(
             unencodableNothingRan,

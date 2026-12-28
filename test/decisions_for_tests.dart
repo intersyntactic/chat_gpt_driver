@@ -5,7 +5,7 @@ import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart' show chatGptDriver;
 import 'package:is_content_id/is_content_id.dart';
-import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart'
     show FileDriver, ModelDriver;
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_flight_rules/is_flight_rules.dart' show DenialReason;
@@ -19,7 +19,7 @@ import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabular
 import 'package:test/test.dart';
 
 /// A model driver other than the one this program serves.
-final claudeCodeDriver = ModelDriver.named(
+final claudeCodeDriver = ModelDriver.declared(
   DriverName.parse('claude-code-driver')!,
 )!;
 

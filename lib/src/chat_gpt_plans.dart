@@ -157,7 +157,7 @@ final class ChatGptPlans {
 
   /// Asks [model] as [account], with [systemPrompt] and [request], at
   /// [effort] (none sent when null). [report]
-  /// gets each piece of the reply as it streams.
+  /// gets each piece of the reply's text as it streams.
   ///
   /// Everything before the send, over a socket or as a POST, is
   /// [NothingRan]: no request has left. From the send on, a failure is
@@ -169,7 +169,7 @@ final class ChatGptPlans {
     String systemPrompt,
     ModelRequest request, {
     required Effort? effort,
-    void Function(ModelTextArriving piece) report = _dropPiece,
+    void Function(String text) report = _dropPiece,
   }) async {
     final file = _credentials[account];
     if (file == null) return NothingRan('no credential for $account');
@@ -255,7 +255,7 @@ final class ChatGptPlans {
     }
   }
 
-  static void _dropPiece(ModelTextArriving _) {}
+  static void _dropPiece(String _) {}
 
   static ModelUsage? _usage(Spent? spent, int? contextWindow) =>
       switch (spent) {
@@ -348,7 +348,7 @@ final class ChatGptPlans {
     HttpClient http,
     AccessToken token,
     ({String body, PromptCacheKey key}) built,
-    void Function(ModelTextArriving piece) report,
+    void Function(String text) report,
     String call,
   ) async {
     final request = await http.postUrl(_endpoint);
@@ -378,7 +378,7 @@ final class ChatGptPlans {
   ({Future<_Read> read, SentRequest sent}) _overSocket(
     PlanSocket socket,
     String body,
-    void Function(ModelTextArriving piece) report,
+    void Function(String text) report,
     String call,
   ) {
     final (:events, :sent) = socket.send(JsonObject.decode(body));
@@ -396,7 +396,7 @@ final class ChatGptPlans {
   Future<_Read> _read(
     Stream<JsonObject?> events,
     PlanUsage? plan,
-    void Function(ModelTextArriving piece) report,
+    void Function(String text) report,
     String call,
   ) async {
     final done = <int, OutputItem>{};
@@ -414,7 +414,7 @@ final class ChatGptPlans {
       switch (ResponsesEvent.parse(data)) {
         case TextArriving(:final text):
           arrived.write(text);
-          report(ModelTextArriving(text));
+          report(text);
         case ItemDone(:final index, :final item):
           done[index] = item;
         case Completed(:final output, :final spent, :final id):

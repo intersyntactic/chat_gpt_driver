@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0
+
+- **An image withheld from the model is sent as its placeholder text**, in the image's place in the tool's answer, so the model knows it can ask for it again. A shown image is sent as before. On `is_model_vocabulary` ^0.11.1, where a tool result's images are `ImageInToolResult`.
+- **Breaking:** `ChatGptPlans.ask`'s `report` gets each piece's text as a `String`, and `ReplyPieceLine` holds one (`text`, was `piece`), since `ModelTextArriving` is deprecated. The socket's lines are the same bytes.
+- `chatGptDriver` is a `ModelDriver` from `is_driver_vocabulary` ^0.1.0, no longer from the take loop.
+- On `is_driver_unit_take_loop` ^0.11.0, which logs each time the logbook's subscription ends and each time it has caught up; `is_flight_director_entries` ^0.6.0, where a model call's allow is read only when it names this driver; `is_agent_loop_entries` ^0.6.0, `is_logbook_vocabulary` ^0.12.0, `is_logbook_client` ^0.17.0, `is_node_vocabulary` ^0.1.1, `is_outcome_vocabulary` ^0.6.0 and `is_unix_socket_user_check` ^0.6.0. For the tests, `is_logbook_service` ^0.18.0 in place of `is_logbook`, `is_action_vocabulary` ^0.6.0, `is_flight_rules` ^0.34.0 and `is_driver_version_check` ^0.11.0.
+
 ## 0.11.0
 
 - **Breaking: what the driver holds for a ChatGPT plan is a credential, not a sign-in.** `ChatGptSignIn` is `ChatGptOAuthCredential`, `SignInFile` is `CredentialFile` (`credential`, was `signIn`), and `TokenRefused.signInAgain` is `newCredentialNeeded`. A credential file's `kind` is `chatgpt-oauth` (was `chatgpt-sign-in`); a file with the old kind is refused, so a live one has its `kind` rewritten when this deploys. The command is `chat_gpt_driver_new_credential` (was `chat_gpt_driver_sign_in`), the variable `CHAT_GPT_DRIVER_ALLOW_NO_CREDENTIALS` (was `CHAT_GPT_DRIVER_ALLOW_NO_SIGN_INS`), and the start line says `accounts:` (was `model sign-ins:`). A dead refresh says `the credential is dead: …`.

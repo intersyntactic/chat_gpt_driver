@@ -17,8 +17,7 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
         UnitRun;
 import 'package:is_driver_version_check/is_driver_version_check.dart';
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
-import 'package:is_logbook/is_logbook.dart';
-import 'package:is_logbook/service.dart';
+import 'package:is_logbook_service/is_logbook_service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show Kind, SenderWritableKind, UserId;
@@ -89,7 +88,7 @@ void main() {
     // entry, a kind the driver never reads, since test and driver share one
     // user.
     service = await LogbookService.start(
-      Logbook.open(Directory('${dir.path}/j')..createSync())!,
+      LogbookService.openRecord(Directory('${dir.path}/j')..createSync())!,
       SenderTable.parse(
         utf8.encode(
           '$me users-assigned-to-trajectory model-request model-request-piece '

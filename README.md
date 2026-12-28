@@ -89,8 +89,8 @@ that isn't a list of items) is `NothingRan` without calling.
 - **Nothing else is sent.** Not `max_output_tokens` (the plan refuses
   it). Measured in enspyrco/intersyntactic, "Reply with OK." and "Hi"
   are 15 input tokens: nothing is added above the system prompt.
-- **Streaming.** Each `response.output_text.delta` is reported as
-  `ModelTextArriving`. On `response.completed` the reply is built from its
+- **Streaming.** Each `response.output_text.delta` is reported on
+  the direct socket as it arrives. On `response.completed` the reply is built from its
   output items or, when it lists none (it may with `store: false`), from
   the `response.output_item.done` items in order. With any
   `function_call` it is a `ProposedToolCalls`: each call's `call_id`

@@ -27,7 +27,7 @@ sealed class SocketAnswerLine {
     }
     return switch (kind) {
       _LineKind.reported => ReplyPieceLine(
-        ModelTextArriving.fromJson(object.raw('progress')),
+        _pieceText(object.object('progress')),
       ),
       _LineKind.finished => OutcomeLine(
         Outcome.fromJson(
@@ -39,16 +39,28 @@ sealed class SocketAnswerLine {
   }
 }
 
-/// A piece of the reply, as it streams.
-final class ReplyPieceLine extends SocketAnswerLine {
-  const ReplyPieceLine(this.piece);
+/// The `kind` of a piece of the reply, as written inside its line.
+const _pieceKind = 'modelTextArriving';
 
-  final ModelTextArriving piece;
+/// The text of [piece], read strictly.
+String _pieceText(JsonObject piece) {
+  // wire-ok: this is the wire; ReplyPieceLine.toJson writes it.
+  if (piece.string('kind') != _pieceKind || piece.keys.length != 2) {
+    throw const FormatException('progress: not exactly kind and text');
+  }
+  return piece.string('text');
+}
+
+/// A piece of the reply's text, as it streams.
+final class ReplyPieceLine extends SocketAnswerLine {
+  const ReplyPieceLine(this.text);
+
+  final String text;
 
   @override
   JsonObject toJson() => JsonObject.of({
     'kind': _LineKind.reported.wire,
-    _LineKind.reported.field: piece.toJson(),
+    _LineKind.reported.field: {'kind': _pieceKind, 'text': text},
   });
 }
 

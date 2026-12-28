@@ -13,7 +13,7 @@ void main() {
 
   test('a piece of the reply is written as a report', () {
     expect(
-      line(const ReplyPieceLine(ModelTextArriving('Hi'))),
+      line(const ReplyPieceLine('Hi')),
       '{"kind":"reported","progress":{"kind":"modelTextArriving","text":"Hi"}}',
     );
   });
@@ -39,7 +39,7 @@ void main() {
 
   test('each line reads back as it was written', () {
     for (final l in [
-      const ReplyPieceLine(ModelTextArriving('Hi')),
+      const ReplyPieceLine('Hi'),
       const OutcomeLine(NothingRan('why')),
       const OutcomeLine(Ran(FinishedModelOutput(text: 'Hi', usage: null))),
     ]) {

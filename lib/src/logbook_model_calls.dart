@@ -6,6 +6,7 @@ import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
     show ModelRequestFromPieces, ModelRequestPiece, TextFromPieces;
 import 'package:is_content_id/is_content_id.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart';
+import 'package:is_driver_vocabulary/is_driver_vocabulary.dart';
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
@@ -19,7 +20,9 @@ import 'chat_gpt_plans.dart';
 
 /// The one driver this program serves. It asks only ChatGPT plans, so it
 /// never takes a call allowed to another model driver.
-final chatGptDriver = ModelDriver.named(DriverName.parse('chat-gpt-driver')!)!;
+final chatGptDriver = ModelDriver.declared(
+  DriverName.parse('chat-gpt-driver')!,
+)!;
 
 /// A model call the flight director allowed [chatGptDriver], as its decision
 /// entry holds it. It's small on purpose: the take loop keeps every allow it
