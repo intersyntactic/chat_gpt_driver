@@ -1,18 +1,22 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart';
+import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart' show chatGptDriver;
 import 'package:is_content_id/is_content_id.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_driver_vocabulary/is_driver_vocabulary.dart'
     show FileDriver, ModelDriver;
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
-import 'package:is_flight_rules/is_flight_rules.dart' show DenialReason;
+import 'package:is_flight_rules/is_flight_rules.dart'
+    show AllowedByRow, DenialReason;
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName, Kind;
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
-    show EntryId, TrajectoryId;
+    show EntryId, RuleName, TrajectoryId;
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_trajectory_os_user_vocabulary/is_trajectory_os_user_vocabulary.dart'
     show FileDriverUser, NumberedSuit;
@@ -93,6 +97,44 @@ Decided _answering(
   return (body: decided.toEntryBody(), proposed: decided.proposed);
 }
 
+/// Lets a call's text go out while it runs, through xflow's driver.
+final GrantToStreamModelText streamGrant = () {
+  PostShape shape(Map<String, Object?> body) => PostShape.fromJson(
+    JsonValue.parse({
+      'platform': 'xflow',
+      'driver': 'xflow-driver',
+      'toConversation': {'pinned': 'conversation'},
+      'escapeTables': {'plain': <String, Object?>{}},
+      'templates': {
+        'body': {
+          'object': {
+            ...body,
+            'at': {'streamPosition': <String, Object?>{}},
+          },
+        },
+      },
+      'body': 'body',
+      'maxRequestsPerPost': 1,
+    }),
+  );
+  PostShape saying(String word) => shape({
+    'kind': {'literal': word},
+  });
+  return GrantToStreamModelText.of(
+    piece: saying('piece'),
+    retraction: saying('retraction'),
+    end: saying('end'),
+    to: PostEndpoint.of(PlatformName.parse('xflow')!, {
+      PinName.parse('conversation')!: 'c',
+    })!,
+    asAccount: Account.parse('hart')!,
+    by: AllowedByRow(
+      RuleName.parse('stream')!,
+      rules: EntryId.parse('c1' * 32)!,
+    ),
+  )!;
+}();
+
 /// The model call naming [call], whose entries the logbook stores as
 /// [stored], decided on [trajectory]: denied with [refused] when given,
 /// else allowed to [modelDriver] ([chatGptDriver] by default) as
@@ -103,6 +145,7 @@ Decided decidedModelCall(
   required TrajectoryId trajectory,
   CallSettingsGranted? granted,
   ModelDriver? modelDriver,
+  GrantToStreamModelText? stream,
   DenialReason? refused,
   ObjectId? previous,
 }) {
@@ -125,6 +168,7 @@ Decided decidedModelCall(
       asRead,
       granted ?? (throw ArgumentError('a granted call needs its settings')),
       driver: modelDriver ?? chatGptDriver,
+      stream: stream,
       validUntil: _until,
       reliedOn: const [],
     ),

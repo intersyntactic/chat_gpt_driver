@@ -10,7 +10,7 @@ import 'package:is_agent_loop_entries/is_agent_loop_entries.dart'
 import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_content_id/is_content_id.dart';
 import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
-    show DriverProcessServing, UnitRun;
+    show DriverProcessServing, OtherDriverProcessServing, UnitRun;
 import 'package:is_driver_vocabulary/is_driver_vocabulary.dart'
     show ModelDriver;
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
@@ -84,12 +84,14 @@ Decided allowToCall({
   ModelDriver? to,
   ({ModelRequestEntryId call, List<Uint8List> stored})? request,
   CallSettingsGranted? granted,
+  GrantToStreamModelText? stream,
 }) => decidedModelCall(
   (request ?? aRequest).call,
   (request ?? aRequest).stored,
   trajectory: trajectory,
   granted: granted ?? startingModel,
   modelDriver: to,
+  stream: stream,
 );
 
 void main() {
@@ -194,6 +196,16 @@ void main() {
     final read = DriverProcessServing.fromEntryBody(serving.body);
     expect(read.driver, driver.name);
     expect(read.run, run);
+    expect((read as OtherDriverProcessServing).streamsModelText, isTrue);
+  });
+
+  test('a call may stream its text only when its allow has a stream', () {
+    final without = decisionEntry(allowToCall().body);
+    expect(entries.allowed(without)!.mayStreamText, isFalse);
+    final with_ = decisionEntry(allowToCall(stream: streamGrant).body);
+    final call = entries.allowed(with_)!;
+    expect(call.mayStreamText, isTrue);
+    expect(call.decision, with_.entryId);
   });
 
   test('the outcome is an outcome-of-proposed-action body, naming the '

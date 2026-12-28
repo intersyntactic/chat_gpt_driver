@@ -17,6 +17,7 @@ import 'package:is_node_vocabulary/is_node_vocabulary.dart'
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 
 import 'chat_gpt_plans.dart';
+import 'model_text_stream.dart';
 
 /// The one driver this program serves. It asks only ChatGPT plans, so it
 /// never takes a call allowed to another model driver.
@@ -31,14 +32,19 @@ final chatGptDriver = ModelDriver.declared(
 final class ModelCallToTake {
   const ModelCallToTake._({
     required this.trajectory,
+    required this.decision,
     required this.proposed,
     required this.request,
     required this.granted,
+    required this.mayStreamText,
   });
 
   /// The trajectory whose chain the decision is on, as the logbook says,
   /// never as the decision's body says.
   final TrajectoryId trajectory;
+
+  /// The decision itself, which the call's streamed text attaches to.
+  final EntryId decision;
 
   /// The proposal the decision answers, which the outcome names.
   final EntryId proposed;
@@ -48,6 +54,10 @@ final class ModelCallToTake {
 
   /// The account, model and effort the call goes out as.
   final CallSettingsGranted granted;
+
+  /// Whether the call's text may be written while the model answers: the
+  /// allow has a stream grant. The grant itself is for the flight director.
+  final bool mayStreamText;
 
   /// [entry] read as a model call allowed to [chatGptDriver]. Null when it is
   /// not a decision, is a deny, or is an allow to another driver, all of which
@@ -78,15 +88,17 @@ final class ModelCallToTake {
       (
         ForThisDriver(
           entry: FlightDirectorDecisionOnAction(:final proposed),
-          allow: AllowedModelCall(:final call, :final granted),
+          allow: AllowedModelCall(:final call, :final granted, :final stream),
         ),
         final trajectory?,
       ) =>
         ModelCallToTake._(
           trajectory: trajectory,
+          decision: entry.entryId,
           proposed: proposed,
           request: call.request,
           granted: granted,
+          mayStreamText: stream != null,
         ),
       (ForThisDriver(), _) => () {
         log(
@@ -112,6 +124,7 @@ final class ModelCallTakeEntries
     : _serving = OtherDriverProcessServing.of(
         chatGptDriver.name,
         run,
+        streamsModelText: true,
       )!; // a model driver is no program driver
 
   final OtherDriverProcessServing _serving;
@@ -172,12 +185,13 @@ final class ModelCallTakeEntries
 
 /// Carries out [call]: reads its system prompt and request from the
 /// logbook through [get] ([readModelRequestTexts]), then asks through
-/// [plans] as its grant says. Pieces of the reply as it streams are
-/// dropped: the outcome carries the whole reply.
+/// [plans] as its grant says. [report] gets each piece of the reply's text
+/// as it streams; the outcome carries the whole reply.
 Future<Outcome<ModelOutput>> askAsAllowed(
   ModelCallToTake call, {
   required GetsEntry get,
   required ChatGptPlans plans,
+  void Function(String text) report = _dropText,
 }) async {
   switch (await readModelRequestTexts(call, get)) {
     case Ran(output: (:final systemPrompt, :final request)):
@@ -188,11 +202,14 @@ Future<Outcome<ModelOutput>> askAsAllowed(
         systemPrompt,
         request,
         effort: call.granted.effort,
+        report: report,
       );
     case NothingRan(:final why) || StoppedPartway(:final why):
       return NothingRan(why);
   }
 }
+
+void _dropText(String _) {}
 
 /// The most a call's piece entries may hold together, counted as their
 /// JSON bodies after each is fetched. The same figure as the socket's limit
@@ -337,7 +354,9 @@ GetsEntry retryingBriefFailures(
 
 /// The take loop that carries out every model call the flight director allows
 /// [chatGptDriver], asking through [plans] and reading each call's texts
-/// through [get], retrying its brief failures ([retryingBriefFailures]).
+/// through [get], retrying its brief failures ([retryingBriefFailures]). A
+/// call whose allow lets it stream has its text written as it arrives
+/// ([ModelTextStream]); [log] gets why such a stream stopped early.
 DriverUnitTakeLoop<ModelCallToTake, ModelOutput> takeLoopOfAllowedModelCalls({
   required ModelCallTakeEntries entries,
   required SubscribesToEntries subscribe,
@@ -345,11 +364,34 @@ DriverUnitTakeLoop<ModelCallToTake, ModelOutput> takeLoopOfAllowedModelCalls({
   required GetsEntry get,
   required ChatGptPlans plans,
   void Function(TakeLoopProblem problem) onProblem = writeProblemToStderr,
-}) => DriverUnitTakeLoop(
-  entries: entries,
-  subscribe: subscribe,
-  write: write,
-  perform: (call) =>
-      askAsAllowed(call, get: retryingBriefFailures(get), plans: plans),
-  onProblem: onProblem,
-);
+  void Function(String line) log = _dropText,
+}) {
+  late final DriverUnitTakeLoop<ModelCallToTake, ModelOutput> loop;
+  return loop = DriverUnitTakeLoop(
+    entries: entries,
+    subscribe: subscribe,
+    write: write,
+    perform: (call) async {
+      final stream = call.mayStreamText
+          ? ModelTextStream.start(
+              proposed: call.proposed,
+              decision: call.decision,
+              nonce: loop.nonce,
+              write: write,
+              log: log,
+            )
+          : null;
+      try {
+        return await askAsAllowed(
+          call,
+          get: retryingBriefFailures(get),
+          plans: plans,
+          report: stream?.add ?? _dropText,
+        );
+      } finally {
+        stream?.close();
+      }
+    },
+    onProblem: onProblem,
+  );
+}

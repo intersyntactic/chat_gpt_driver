@@ -8,13 +8,14 @@ import 'loose_fields.dart';
 /// The `data:` payloads of a server-sent event stream, each a JSON object,
 /// or null when it is not one. A chunk boundary can fall anywhere, mid-line
 /// included; `event:` lines are skipped, since each payload names its own
-/// type. Each is [decodeResponse]d.
+/// type. Each is decoded by one [ResponseEventDecoder].
 Stream<JsonObject?> sseData(Stream<String> chunks) async* {
+  final decoder = ResponseEventDecoder();
   await for (final line in chunks.transform(const LineSplitter())) {
     if (!line.startsWith('data:')) continue;
     final payload = line.substring(5).trim();
     if (payload.isEmpty) continue;
-    yield decodeResponse(payload);
+    yield decoder.decode(payload);
   }
 }
 
@@ -27,6 +28,41 @@ JsonObject? decodeResponse(String text) {
   } on FormatException {
     return null;
   }
+}
+
+/// Decodes one call's events, in order, each as [decodeResponse] does, except
+/// that a surrogate pair split between two text deltas stays whole: the first
+/// half is held back, and starts the delta that brings the second.
+final class ResponseEventDecoder {
+  /// The first half of a pair, or empty.
+  var _held = '';
+
+  static final _surrogateEscape = RegExp(r'\\u[dD][89a-fA-F]');
+
+  JsonObject? decode(String payload) {
+    final json = decodeResponse(payload);
+    if (json == null ||
+        (_held.isEmpty && !_surrogateEscape.hasMatch(payload)) ||
+        _EventKind.parse(json.valueOrNull('type').looseString) !=
+            _EventKind.textDelta) {
+      return json;
+    }
+    // Decoded again as it came, since [json] has U+FFFD for each half.
+    final Object? asSent = jsonDecode(payload);
+    if (asSent case {'delta': final String delta}) {
+      final text = _held + delta;
+      final whole = text.isNotEmpty && _isFirstHalf(text.codeUnits.last)
+          ? text.length - 1
+          : text.length;
+      _held = text.substring(whole);
+      return json.withFields({
+        'delta': replaceNonInterchangeCharacters(text.substring(0, whole)),
+      });
+    }
+    return json;
+  }
+
+  static bool _isFirstHalf(int codeUnit) => codeUnit & 0xFC00 == 0xD800;
 }
 
 /// The error codes the driver acts on; any other is only reported.

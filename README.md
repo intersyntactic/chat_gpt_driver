@@ -89,8 +89,9 @@ that isn't a list of items) is `NothingRan` without calling.
 - **Nothing else is sent.** Not `max_output_tokens` (the plan refuses
   it). Measured in enspyrco/intersyntactic, "Reply with OK." and "Hi"
   are 15 input tokens: nothing is added above the system prompt.
-- **Streaming.** Each `response.output_text.delta` is reported on
-  the direct socket as it arrives. On `response.completed` the reply is built from its
+- **Streaming.** Each `response.output_text.delta` is reported as it
+  arrives: on the direct socket as it came, and to the logbook in pieces when
+  the call's allow has a `stream` ([Streaming](#streaming-to-the-logbook)). On `response.completed` the reply is built from its
   output items or, when it lists none (it may with `store: false`), from
   the `response.output_item.done` items in order. With any
   `function_call` it is a `ProposedToolCalls`: each call's `call_id`
@@ -199,6 +200,25 @@ credential rotate each other's refresh token away. The host refreshes it from
 then on, so the laptop's copy is stale at the host's first refresh. A host
 whose credential has died gets a new one with `--again`, which keeps its
 client and host id.
+
+## Streaming to the logbook
+
+When the flight director's allow of a call has a `stream`, the driver writes
+the reply's text to the logbook while the model answers, as a preview the
+flight director rules on piece by piece. Each entry is a root attached to the
+call's decision, under the driver process's nonce, with a `seq` from 0:
+
+- first a `model-text-retracted`, which withdraws whatever an earlier process
+  wrote for the same call;
+- then `model-text-piece`s, one write at a time: up to the last sentence end,
+  or everything once some of it has waited 2 seconds, and never less than
+  1 second after the last piece's write ended.
+
+The outcome carries the whole reply and never waits for a piece, so text not
+yet written when the reply ends isn't written. If the logbook refuses a write
+or doesn't answer, the stream ends there and the call goes on. The logbook's
+sender table needs an `attaches-as:` line naming the driver's user for each of
+the two kinds.
 
 ## Running as its own service
 

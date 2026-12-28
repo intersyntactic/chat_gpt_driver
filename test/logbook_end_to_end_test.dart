@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checked_json/checked_json.dart';
 import 'package:is_account_vocabulary/is_account_vocabulary.dart';
 import 'package:is_action_vocabulary/is_action_vocabulary.dart';
 import 'package:is_agent_loop_entries/is_agent_loop_entries.dart';
@@ -20,7 +21,7 @@ import 'package:is_flight_director_entries/is_flight_director_entries.dart';
 import 'package:is_logbook_service/is_logbook_service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
-    show Kind, SenderWritableKind, UserId;
+    show AttachedBody, Kind, SenderWritableKind, UserId;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, TrajectoryId;
@@ -70,9 +71,14 @@ void main() {
   final asked = <String>[];
   // What the fake plan streams back for each call, by its number.
   late String Function(int call) answer;
+  // What it streams before [answer], and what it then waits for.
+  late String begins;
+  late Future<void> Function() untilRead;
 
   setUp(() async {
     asked.clear();
+    begins = '';
+    untilRead = () async {};
     answer = (_) => sse([
       {
         'type': 'response.completed',
@@ -94,10 +100,13 @@ void main() {
           '$me users-assigned-to-trajectory model-request model-request-piece '
           'action-proposed-by-agent-loop flight-director-decision-on-action '
           'take outcome-of-proposed-action driver-process-serving '
-          'driver-version-expected\n'
+          'driver-version-expected model-text-piece model-text-retracted\n'
+          'attaches-as: model-text-piece $me\n'
+          'attaches-as: model-text-retracted $me\n'
           'driver: chat-gpt-driver $me=intersyntactic-chat-gpt-driver.service\n'
           'driver-reads: chat-gpt-driver model-request model-request-piece\n'
-          'reads: $me driver-process-serving\n',
+          'reads: $me driver-process-serving model-text-piece '
+          'model-text-retracted\n',
         ),
       ),
       File('${dir.path}/w.sock'),
@@ -131,6 +140,10 @@ void main() {
         return;
       }
       asked.add(await utf8.decoder.bind(request).join());
+      request.response
+        ..bufferOutput = false
+        ..write(begins);
+      await untilRead();
       request.response.write(answer(asked.length - 1));
       await request.response.close();
     });
@@ -180,6 +193,7 @@ void main() {
   Future<ObjectId> allowedCall(
     String userSaid, {
     required ObjectId after,
+    GrantToStreamModelText? stream,
   }) async {
     var tip = after;
     final stored = <Uint8List>[];
@@ -222,6 +236,7 @@ void main() {
         rules: EntryId.parse('c1' * 32)!,
       ),
       modelDriver: driver,
+      stream: stream,
       previous: requestEntry,
     );
     final proposal = await extend(
@@ -284,6 +299,85 @@ void main() {
         .timeout(const Duration(seconds: 5));
     expect(DriverProcessServing.fromEntryBody(serving.body).run, run);
     expect(logged, isEmpty);
+  });
+
+  group('a call\'s text', () {
+    /// Runs one call that says `One. ` and then, once [until] is done, ends
+    /// as `One. Two.`; the kind and `text` of each stream entry written.
+    Future<List<(Kind, String?)>> streamed(
+      GrantToStreamModelText? stream, {
+      required Future<void> Function() until,
+    }) async {
+      begins = sse([
+        {'type': 'response.output_text.delta', 'delta': 'One. '},
+      ]);
+      untilRead = until;
+      answer = (_) => sse([
+        {'type': 'response.output_text.delta', 'delta': 'Two.'},
+        {
+          'type': 'response.completed',
+          'response': {
+            'output': [said('One. Two.')],
+          },
+        },
+      ]);
+      final logged = <String>[];
+      final takeLoop = takeLoopOfAllowedModelCalls(
+        entries: ModelCallTakeEntries(run, myUid, logged.add),
+        subscribe: reader.subscribe,
+        write: writer.write,
+        get: reader.get,
+        plans: plans(),
+        onProblem: (p) => fail('$p'),
+        log: logged.add,
+      );
+      final running = takeLoop.run();
+      await allowedCall('Hi', after: await startTrajectory(), stream: stream);
+      final [outcome] = await firstOf(Kind.outcomeOfProposedAction)
+          .timeout(const Duration(seconds: 10));
+      expect(utf8.decode(outcome.body), contains('One. Two.'));
+      await takeLoop.close();
+      await running;
+      expect(logged, isEmpty);
+
+      final found = <(Kind, String?)>[];
+      await for (final item in reader.subscribe(
+        kinds: {ModelTextPiece.kind, ModelTextRetracted.kind},
+      )) {
+        if (item is! Entry) break; // the backlog's end
+        final attached = AttachedBody.parse(item.body)!;
+        final json = JsonObject.decode(utf8.decode(attached.rest));
+        found.add((
+          item.kind,
+          item.kind == ModelTextPiece.kind
+              ? ModelTextPiece.fromJson(json).text
+              : null,
+        ));
+      }
+      return found;
+    }
+
+    test('is written as it arrives, before the outcome, when its allow has a '
+        'stream', () async {
+      final found = await streamed(
+        streamGrant,
+        until: () => firstOf(ModelTextPiece.kind),
+      );
+      expect(found, [
+        (ModelTextRetracted.kind, null),
+        (ModelTextPiece.kind, 'One. '),
+      ]);
+    });
+
+    test('is not written at all when its allow has none', () async {
+      expect(
+        await streamed(
+          null,
+          until: () => Future.delayed(const Duration(milliseconds: 200)),
+        ),
+        isEmpty,
+      );
+    });
   });
 
   group('text from the plan that JSON can\'t carry', () {

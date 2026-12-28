@@ -184,6 +184,7 @@ Future<void> _takeFromTheLogbook(
     write: LogbookWriter(writeSocket).write,
     get: reader.get,
     plans: ChatGptPlans(credentials, log: stdout.writeln),
+    log: stdout.writeln,
   );
   stdout.writeln(
     'taking model calls allowed to ${chatGptDriver.name} from the logbook as uid $number, '
