@@ -212,6 +212,22 @@ far, at most one a second, and the logbook doesn't store them. Text shown for a
 call that then fails is taken back before the outcome, which can hold the
 outcome up by up to 5 seconds. Nothing about live text fails a call.
 
+## Checking a unit before it goes live
+
+`chat_gpt_driver --check`, run with the unit's own environment, makes every
+check the unit makes before it reaches the logbook: the state directory, each
+credential file, `DRIVER_NAME`, the run id and the logbook's socket paths. It
+prints one line and exits 0:
+
+```
+check passed: would take model calls allowed to chat-gpt-driver from the logbook as uid <uid>, accounts: <names>
+```
+
+or exits 78 and says why the unit would not start, with no credential included.
+It connects to nothing, writes nothing and refreshes no credential, so a deploy
+can run it as the driver's own user on the live state directory, mounted
+read-only, with no network.
+
 ## Running as its own service
 
 ```
