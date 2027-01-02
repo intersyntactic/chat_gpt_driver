@@ -36,3 +36,104 @@ dev_dependencies:
   is_node_vocabulary: ^0.1.1
   lints: ^6.1.0
   test: ^1.34.0
+
+# Until these versions are on pub.dev.
+dependency_overrides:
+  is_conversation_vocabulary: # 0.17.0
+    git:
+      url: https://github.com/intersyntactic/conversation_vocabulary
+      ref: a75aad9ada92d1fca97a204243fbebd409263aaf
+  is_node_vocabulary: # 0.1.1
+    git:
+      url: https://github.com/intersyntactic/node_vocabulary
+      ref: b72c08e2b372c36e44e9b1444f9ef4c65dcf799b
+  is_tool_definition_vocabulary: # 0.14.1
+    git:
+      url: https://github.com/intersyntactic/tool_definition_vocabulary
+      ref: 9181e6f1ab54dcd596fb54f10427b862f5fc9cdb
+  is_action_vocabulary: # 0.6.0
+    git:
+      url: https://github.com/intersyntactic/action_vocabulary
+      ref: 8727090b5f6e987dbdbdaba5a5a6021f7da9f41d
+  is_flight_rules: # 0.34.0
+    git:
+      url: https://github.com/intersyntactic/flight_rules
+      ref: 1c3453eef01d7698f0685846b8447ca32774a280
+  is_outcome_vocabulary: # 0.6.0
+    git:
+      url: https://github.com/intersyntactic/outcome_vocabulary
+      ref: a82e572bfc2dc8f35704537974bb84537f9860c7
+  is_model_vocabulary: # 0.11.1
+    git:
+      url: https://github.com/intersyntactic/model_vocabulary
+      ref: 2dd091dcd6e846249e3a86c23f5f2012150ca6e0
+  is_agent_loop_entries: # 0.6.0
+    git:
+      url: https://github.com/intersyntactic/agent_loop
+      ref: bd8e311b0a9acdb7e1999608179901cc45f78033
+      path: packages/entries
+  is_driver_unit_take_loop: # 0.11.0
+    git:
+      url: https://github.com/intersyntactic/driver_unit_take_loop
+      ref: bd4efe49ba7cd29510f4d7bbb0d3df7eb125ff77
+  is_logbook_vocabulary: # 0.12.0
+    git:
+      url: https://github.com/intersyntactic/logbook
+      ref: 738e0b3b61cf551be2ac86aa96519781c8d951a4
+      path: packages/vocabulary
+  is_logbook_client: # 0.17.0
+    git:
+      url: https://github.com/intersyntactic/logbook
+      ref: 738e0b3b61cf551be2ac86aa96519781c8d951a4
+      path: packages/client
+  is_append_only_record: # 0.1.0
+    git:
+      url: https://github.com/intersyntactic/logbook
+      ref: 738e0b3b61cf551be2ac86aa96519781c8d951a4
+      path: packages/append_only_record
+  is_logbook_service: # 0.18.0
+    git:
+      url: https://github.com/intersyntactic/logbook
+      ref: 738e0b3b61cf551be2ac86aa96519781c8d951a4
+      path: packages/service
+  is_unix_socket_user_check: # 0.6.0
+    git:
+      url: https://github.com/intersyntactic/unix_socket_user_check
+      ref: 54277b21879544bc3b1b91831e6795ad84f891fa
+  is_driver_version_check: # 0.11.0
+    git:
+      url: https://github.com/intersyntactic/driver_version_check
+      ref: eee4484a9012a09c57c0fcbf99079615ba937fcd
+  is_driver_vocabulary: # 0.1.0
+    git:
+      url: https://github.com/intersyntactic/driver_vocabulary
+      ref: 3758bf699c48e96d546b98b324b16826532788a5
+  is_web_request_vocabulary: # 0.15.0
+    git:
+      url: https://github.com/intersyntactic/web_request_vocabulary
+      ref: b7a6b73ce229a7365d24bedfc968180cd7258157
+  is_program_request_vocabulary: # 0.9.0
+    git:
+      url: https://github.com/intersyntactic/program_request_vocabulary
+      ref: 6dc1993c2fab2ce0b7f67065b100f1efcee93290
+  is_file_request_vocabulary: # 0.10.0
+    git:
+      url: https://github.com/intersyntactic/file_request_vocabulary
+      ref: 57b9ba01cb7189c3d5eca2767f34b15b4dc3f7bd
+  is_flight_director_entries: # 0.6.0
+    git:
+      url: https://github.com/intersyntactic/flight_director
+      ref: e175d2cebdef206c1f14802a447ae7043a66274e
+      path: packages/entries
+  is_account_vocabulary: # 0.3.0
+    git:
+      url: https://github.com/intersyntactic/account_vocabulary
+      ref: 514a5a9876c3a947a39356f54ba69315215de676
+  is_media_type: # 0.1.0
+    git:
+      url: https://github.com/intersyntactic/media_type
+      ref: 9e8fa845f57ae1046d7dda0b38cc75186a2bb973
+  is_model_driver_loop: # 0.1.0
+    git:
+      url: https://github.com/intersyntactic/model_driver_loop
+      ref: 201fa2beae07b2c32edf0c538c4f4345ffadf3e2
