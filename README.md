@@ -90,8 +90,8 @@ that isn't a list of items) is `NothingRan` without calling.
   it). Measured in enspyrco/intersyntactic, "Reply with OK." and "Hi"
   are 15 input tokens: nothing is added above the system prompt.
 - **Streaming.** Each `response.output_text.delta` is reported as it
-  arrives: on the direct socket as it came, and to the logbook in pieces when
-  the call's allow has a `stream` ([Streaming](#streaming-to-the-logbook)). On `response.completed` the reply is built from its
+  arrives: on the direct socket as it came, and live through the logbook when
+  the call's allow says it streams ([Live text](#live-text)). On `response.completed` the reply is built from its
   output items or, when it lists none (it may with `store: false`), from
   the `response.output_item.done` items in order. With any
   `function_call` it is a `ProposedToolCalls`: each call's `call_id`
@@ -201,26 +201,16 @@ then on, so the laptop's copy is stale at the host's first refresh. A host
 whose credential has died gets a new one with `--again`, which keeps its
 client and host id.
 
-## Streaming to the logbook
+## Live text
 
-When the flight director's allow of a call has a `stream`, the driver writes
-the reply's text to the logbook while the model answers, as a preview the
-flight director rules on piece by piece. Each entry is a root attached to the
-call's decision, under the driver process's nonce, with a `seq` from 0:
-
-- first a `model-text-retracted`, which withdraws whatever an earlier process
-  wrote for the same call;
-- then `model-text-piece`s, one write at a time: up to the last sentence end,
-  or everything once some of it has waited 2 seconds, and never less than
-  1 second after the last piece's write ended. A piece is never blank, since
-  a blank post can't be sent, and holds at most 1,000 UTF-16 units; line
-  breaks alone wait to lead the next piece.
-
-The outcome carries the whole reply and never waits for a piece, so text not
-yet written when the reply ends isn't written. If the logbook refuses a write
-or doesn't answer, the stream ends there and the call goes on. The logbook's
-sender table needs an `attaches-as:` line naming the driver's user for each of
-the two kinds.
+When the flight director's allow of a call says it streams, the reply's text is
+sent through the logbook service while the model answers, for the program that
+shows it. [is_model_driver_loop](https://github.com/intersyntactic/model_driver_loop)
+does this, as it takes each call, reads its texts and records its outcome; this
+driver only hands it each part of the reply. Each message is the whole reply so
+far, at most one a second, and the logbook doesn't store them. Text shown for a
+call that then fails is taken back before the outcome, which can hold the
+outcome up by up to 5 seconds. Nothing about live text fails a call.
 
 ## Checking a unit before it goes live
 
