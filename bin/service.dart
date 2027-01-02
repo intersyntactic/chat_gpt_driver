@@ -51,6 +51,7 @@ import 'package:is_chat_gpt_driver/is_chat_gpt_driver.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
     show DriverName, UserId;
+import 'package:is_model_driver_loop/is_model_driver_loop.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 
 Future<void> main() async {
@@ -179,11 +180,15 @@ Future<void> _takeFromTheLogbook(
       UserId.parse(number) ?? _fail('runs as uid $number, which names no one');
   final reader = LogbookReader(readSocket);
   final takeLoop = takeLoopOfAllowedModelCalls(
-    entries: ModelCallTakeEntries(run, user, stdout.writeln),
+    entries: ModelCallTakeEntries(chatGptDriver, run, user, stdout.writeln),
     subscribe: reader.subscribe,
     write: LogbookWriter(writeSocket).write,
+    passLiveText: LogbookWriter(
+      writeSocket,
+      timeout: LiveTextSender.answerLimit,
+    ).passLiveText,
     get: reader.get,
-    plans: ChatGptPlans(credentials, log: stdout.writeln),
+    ask: asksThrough(ChatGptPlans(credentials, log: stdout.writeln)),
     log: stdout.writeln,
   );
   stdout.writeln(
