@@ -89,8 +89,9 @@ that isn't a list of items) is `NothingRan` without calling.
 - **Nothing else is sent.** Not `max_output_tokens` (the plan refuses
   it). Measured in enspyrco/intersyntactic, "Reply with OK." and "Hi"
   are 15 input tokens: nothing is added above the system prompt.
-- **Streaming.** Each `response.output_text.delta` is reported as
-  `ModelTextArriving`. On `response.completed` the reply is built from its
+- **Streaming.** Each `response.output_text.delta` is reported as it
+  arrives: on the direct socket as it came, and live through the logbook when
+  the call's allow says it streams ([Live text](#live-text)). On `response.completed` the reply is built from its
   output items or, when it lists none (it may with `store: false`), from
   the `response.output_item.done` items in order. With any
   `function_call` it is a `ProposedToolCalls`: each call's `call_id`
@@ -199,6 +200,17 @@ credential rotate each other's refresh token away. The host refreshes it from
 then on, so the laptop's copy is stale at the host's first refresh. A host
 whose credential has died gets a new one with `--again`, which keeps its
 client and host id.
+
+## Live text
+
+When the flight director's allow of a call says it streams, the reply's text is
+sent through the logbook service while the model answers, for the program that
+shows it. [is_model_driver_loop](https://github.com/intersyntactic/model_driver_loop)
+does this, as it takes each call, reads its texts and records its outcome; this
+driver only hands it each part of the reply. Each message is the whole reply so
+far, at most one a second, and the logbook doesn't store them. Text shown for a
+call that then fails is taken back before the outcome, which can hold the
+outcome up by up to 5 seconds. Nothing about live text fails a call.
 
 ## Running as its own service
 

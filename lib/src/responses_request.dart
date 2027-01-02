@@ -44,7 +44,16 @@ import 'prompt_cache_key.dart';
               ToolRan(:final images) when images.isNotEmpty => [
                 {'type': 'input_text', 'text': toolOutput(result)},
                 for (final image in images)
-                  {'type': 'input_image', 'image_url': _dataUrl(image)},
+                  switch (image) {
+                    ToolImage() => {
+                      'type': 'input_image',
+                      'image_url': _dataUrl(image),
+                    },
+                    WithheldImage(:final placeholder) => {
+                      'type': 'input_text',
+                      'text': placeholder,
+                    },
+                  },
               ],
               ToolRan() || ToolFailed() || ToolRefused() => toolOutput(result),
             },
@@ -160,7 +169,8 @@ const failedLine = '[tool failed]';
 const refusedLine = '[refused by the flight director: nothing ran]';
 
 /// [result] as `function_call_output` text. A result with images sends this
-/// as its first item, ahead of the images.
+/// as its first item, ahead of the images,
+/// a withheld one as its placeholder text.
 String toolOutput(ToolResult result) => switch (result) {
   ToolRan(:final text) => '$ranLine\n$text',
   ToolFailed(:final text) => '$failedLine\n$text',

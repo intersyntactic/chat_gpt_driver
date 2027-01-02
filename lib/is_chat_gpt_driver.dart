@@ -4,20 +4,10 @@
 library;
 
 export 'src/chat_gpt_driver.dart' show ChatGptDriver;
+export 'src/chat_gpt_model_driver.dart' show asksThrough, chatGptDriver;
 export 'src/chat_gpt_plans.dart' show ChatGptPlans;
 export 'src/plan_socket.dart' show ConnectsSocket, connectDirectly;
 export 'src/credential.dart' show ChatGptOAuthCredential, Credential;
-export 'src/logbook_model_calls.dart'
-    show
-        GetsEntry,
-        chatGptDriver,
-        ModelCallTakeEntries,
-        ModelCallToTake,
-        askAsAllowed,
-        maxTexts,
-        readModelRequestTexts,
-        retryingBriefFailures,
-        takeLoopOfAllowedModelCalls;
 export 'src/openai_tokens.dart'
     show TokenRefused, TokenReply, Tokens, openAiResource, requestTokens;
 export 'src/socket_answer.dart'

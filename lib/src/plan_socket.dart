@@ -95,6 +95,7 @@ final class PlanSocket {
   /// The request in flight: its events, and the frame to resend it whole.
   StreamController<JsonObject?>? _current;
   String? _whole;
+  var _decoder = ResponseEventDecoder();
   var _continuing = false;
   var _sawEvent = false;
   var _closed = false;
@@ -128,6 +129,7 @@ final class PlanSocket {
     _whole = jsonEncode(whole);
     _continuing = continues;
     _sawEvent = false;
+    _decoder = ResponseEventDecoder();
     _covered = null;
     final controller = _current = StreamController<JsonObject?>();
     _socket.add(
@@ -170,7 +172,7 @@ final class PlanSocket {
       (data) {
         final current = _current;
         if (current == null) return;
-        final event = data is String ? decodeResponse(data) : null;
+        final event = data is String ? _decoder.decode(data) : null;
         if (!_sawEvent && _continuing && _isLostState(event)) {
           _continuing = false;
           socket.add(_whole);

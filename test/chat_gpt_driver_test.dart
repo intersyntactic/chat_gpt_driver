@@ -140,7 +140,7 @@ void main() {
       systemPrompt,
       request,
     );
-    return (out ?? fail('hung up on'), [for (final p in reported) p.text]);
+    return (out ?? fail('hung up on'), reported);
   }
 
   test('a failure before sending is NothingRan, and nothing is sent', () async {
@@ -1012,6 +1012,51 @@ void main() {
           {
             'type': 'input_image',
             'image_url': 'data:image/jpeg;base64,/9j/4A==',
+          },
+        ],
+      });
+    });
+
+    test('sends a withheld image as its placeholder, in its place', () async {
+      answer = (200, sse([completed('OK', usage)]));
+      final id = ToolCallId.parse('call_1')!;
+      final png = ToolImage.fromBytes(const [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+      ])!;
+      final withheld = WithheldImage.of(
+        ToolImage.fromBytes(const [0xFF, 0xD8, 0xFF, 0xE0])!,
+      );
+      final (out, _) = await ask(
+        requestOf([
+          const UserSaid('Go'),
+          AgentCalledTools(
+            text: '',
+            calls: [
+              ToolCall(
+                id: id,
+                name: CalledToolName.fromSent('screenshot'),
+                input: ToolInput.parse('{}')!,
+              ),
+            ],
+          ),
+          ToolAnswered(
+            callId: id,
+            result: ToolRan.withImages('the screen', [withheld, png]),
+          ),
+        ]),
+      );
+      expect(out, isA<Ran>());
+      final input =
+          bodyOf(seen.last)['input']! as List<Object?>; // cast-ok: test
+      expect(input.last, {
+        'type': 'function_call_output',
+        'call_id': 'call_1',
+        'output': [
+          {'type': 'input_text', 'text': '[tool ran]\nthe screen'},
+          {'type': 'input_text', 'text': withheld.placeholder},
+          {
+            'type': 'input_image',
+            'image_url': 'data:image/png;base64,iVBORw0KGgo=',
           },
         ],
       });

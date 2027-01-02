@@ -17,16 +17,25 @@ import 'package:is_driver_unit_take_loop/is_driver_unit_take_loop.dart'
         UnitRun;
 import 'package:is_driver_version_check/is_driver_version_check.dart';
 import 'package:is_flight_director_entries/is_flight_director_entries.dart';
-import 'package:is_logbook/is_logbook.dart';
-import 'package:is_logbook/service.dart';
+import 'package:is_logbook_service/is_logbook_service.dart';
 import 'package:is_logbook_client/is_logbook_client.dart';
 import 'package:is_logbook_vocabulary/is_logbook_vocabulary.dart'
-    show Kind, SenderWritableKind, UserId;
+    show
+        AllowHead,
+        DecisionBody,
+        DriverName,
+        Kind,
+        SenderWritableKind,
+        TakeBody,
+        TakeNonce,
+        UserId;
+import 'package:is_model_driver_loop/is_model_driver_loop.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_node_vocabulary/is_node_vocabulary.dart'
     show EntryId, TrajectoryId;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart'
     show Ran, readOutcomeOfProposedAction;
+import 'package:is_unix_socket_user_check/is_unix_socket_user_check.dart';
 import 'package:test/test.dart';
 
 import 'decisions_for_tests.dart';
@@ -51,7 +60,6 @@ void main() {
   final myUid = UserId.parse(
     int.parse(Process.runSync('id', ['-u']).stdout.toString().trim()),
   )!;
-  final driver = chatGptDriver;
   final cam = Account.parse('cam-chatgpt')!;
   final gpt = ModelName.parse('gpt-6.1-sol')!;
   final trajectory = 'a1' * 32;
@@ -63,6 +71,14 @@ void main() {
     'intersyntactic-chat-gpt-driver.service',
   )!;
 
+  // The driver that shows live text, played by the test.
+  final xflowDriver = DriverName.parse('xflow-driver')!;
+  final xflowUser = UserId.parse(myUid.number + 1)!;
+  final xflowVersion = DriverVersion.parse(
+    '0::/system.slice/system-version_${'a' * 40}_${'b' * 12}.slice/'
+    'intersyntactic-xflow-driver.service',
+  )!;
+
   late Directory dir;
   late LogbookService service;
   late LogbookWriter writer;
@@ -71,9 +87,60 @@ void main() {
   final asked = <String>[];
   // What the fake plan streams back for each call, by its number.
   late String Function(int call) answer;
+  // What it streams before [answer], and what it then waits for.
+  late String begins;
+  late Future<void> Function() untilRead;
+
+  /// The logbook service on [dir]. It reads from the kernel which user a
+  /// connection is, unless [connecting] says so in the kernel's place.
+  ///
+  /// The driver reads its request and pieces only by its driver-reads: line
+  /// and the allow's reads lines. The reads: line is for this test's own
+  /// check of the serving entry, a kind the driver never reads, since test
+  /// and driver share one user.
+  Future<LogbookService> startLogbook({UserId Function()? connecting}) =>
+      LogbookService.start(
+        Directory('${dir.path}/j')..createSync(),
+        SenderTable.parse(
+          utf8.encode(
+            '$me users-assigned-to-trajectory model-request '
+            'model-request-piece action-proposed-by-agent-loop '
+            'flight-director-decision-on-action take '
+            'outcome-of-proposed-action driver-process-serving '
+            'driver-version-expected\n'
+            '${xflowUser.number} take\n'
+            'driver: chat-gpt-driver '
+            '$me=intersyntactic-chat-gpt-driver.service\n'
+            'driver: xflow-driver '
+            '${xflowUser.number}=intersyntactic-xflow-driver.service\n'
+            'driver-reads: chat-gpt-driver model-request model-request-piece\n'
+            'reads: $me driver-process-serving\n',
+          ),
+        ),
+        File('${dir.path}/w.sock'),
+        readSocket: File('${dir.path}/r.sock'),
+        socketUserReader: connecting == null
+            ? null
+            : SocketUserReader(
+                kernel: Kernel.linux,
+                readOption: (_, _) => Uint8List(12)
+                  ..buffer.asByteData().setUint32(
+                    4,
+                    connecting().number,
+                    Endian.host,
+                  ),
+                overflowUid: () => 65534,
+              ),
+        readDriverProcess: (_) => DriverProcessRead.of(
+          const _ThisProcess(),
+          connecting?.call() == xflowUser ? xflowVersion : version,
+        )!,
+      );
 
   setUp(() async {
     asked.clear();
+    begins = '';
+    untilRead = () async {};
     answer = (_) => sse([
       {
         'type': 'response.completed',
@@ -84,39 +151,23 @@ void main() {
     ]);
     // Unix socket paths are short (about 104 bytes on macOS).
     dir = Directory('/tmp').createTempSync('cgl');
-    // The driver reads its request and pieces only by its driver-reads:
-    // line and the allow's reads lines. The reads: line is for this test's own check of the serving
-    // entry, a kind the driver never reads, since test and driver share one
-    // user.
-    service = await LogbookService.start(
-      Logbook.open(Directory('${dir.path}/j')..createSync())!,
-      SenderTable.parse(
-        utf8.encode(
-          '$me users-assigned-to-trajectory model-request model-request-piece '
-          'action-proposed-by-agent-loop flight-director-decision-on-action '
-          'take outcome-of-proposed-action driver-process-serving '
-          'driver-version-expected\n'
-          'driver: chat-gpt-driver $me=intersyntactic-chat-gpt-driver.service\n'
-          'driver-reads: chat-gpt-driver model-request model-request-piece\n'
-          'reads: $me driver-process-serving\n',
-        ),
-      ),
-      File('${dir.path}/w.sock'),
-      readSocket: File('${dir.path}/r.sock'),
-      readDriverProcess: (_) =>
-          DriverProcessRead.of(const _ThisProcess(), version)!,
-    );
+    service = await startLogbook();
     writer = LogbookWriter('${dir.path}/w.sock');
     reader = LogbookReader('${dir.path}/r.sock');
     // As a deploy writes it: a take from any other version is refused.
-    expect(
-      await writer.write(
-        Kind.driverVersionExpected,
-        DriverVersionExpectedBody(chatGptDriver.name, version).encode(),
-        previous: null,
-      ),
-      isA<Written>(),
-    );
+    for (final (driver, version) in [
+      (chatGptDriver.name, version),
+      (xflowDriver, xflowVersion),
+    ]) {
+      expect(
+        await writer.write(
+          Kind.driverVersionExpected,
+          DriverVersionExpectedBody(driver, version).encode(),
+          previous: null,
+        ),
+        isA<Written>(),
+      );
+    }
     chatGpt = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     chatGpt.listen((request) async {
       // wire-ok: the fake routes by the path the driver asks for.
@@ -132,6 +183,10 @@ void main() {
         return;
       }
       asked.add(await utf8.decoder.bind(request).join());
+      request.response
+        ..bufferOutput = false
+        ..write(begins);
+      await untilRead();
       request.response.write(answer(asked.length - 1));
       await request.response.close();
     });
@@ -177,10 +232,12 @@ void main() {
 
   /// Writes a call saying [userSaid] after [after], as a loop writes it:
   /// its model request in pieces, then its proposal. Then the flight
-  /// director's allow of it. The proposal is the chain's new tip.
+  /// director's allow of it, its text let out live when [streams] says so.
+  /// The proposal is the chain's new tip.
   Future<ObjectId> allowedCall(
     String userSaid, {
     required ObjectId after,
+    bool streams = false,
   }) async {
     var tip = after;
     final stored = <Uint8List>[];
@@ -214,7 +271,7 @@ void main() {
       ),
     );
     final call = ModelRequestEntryId(request: EntryId.parse(requestEntry.hex)!);
-    final allow = decidedModelCall(
+    final allow = allowedModelCall(
       call,
       stored,
       trajectory: TrajectoryId.parse(trajectory)!,
@@ -222,12 +279,12 @@ void main() {
         ModelAndAccount(account: cam, model: gpt),
         rules: EntryId.parse('c1' * 32)!,
       ),
-      modelDriver: driver,
+      streams: streams,
       previous: requestEntry,
     );
     final proposal = await extend(
       ActionProposedByAgentLoop.kind,
-      AskTheModelAction(call).proposal(at: ProposedForTheModelCall.at(0)),
+      proposalOf(call),
     );
     expect(allow.proposed, EntryId.parse(proposal.hex));
     await write(FlightDirectorDecisionOnAction.kind, allow.body);
@@ -251,11 +308,13 @@ void main() {
     final proposal = await allowedCall('Hi', after: await startTrajectory());
     final logged = <String>[];
     final takeLoop = takeLoopOfAllowedModelCalls(
-      entries: ModelCallTakeEntries(run, myUid, logged.add),
+      entries: ModelCallTakeEntries(chatGptDriver, run, myUid, logged.add),
       subscribe: reader.subscribe,
       write: writer.write,
+      passLiveText: writer.passLiveText,
       get: reader.get,
-      plans: plans(),
+      ask: asksThrough(plans()),
+      log: logged.add,
       onProblem: (p) => fail('$p'),
     );
     final running = takeLoop.run();
@@ -276,7 +335,12 @@ void main() {
     final take = (await reader.get(outcome.previous!)) as GotEntry;
     expect(take.entry.kind, Kind.take);
     expect(
-      ModelCallTakeEntries(run, myUid, (_) {}).readTake(take.entry)!.byThisUnit,
+      ModelCallTakeEntries(
+        chatGptDriver,
+        run,
+        myUid,
+        (_) {},
+      ).readTake(take.entry)!.byThisUnit,
       isTrue,
     );
 
@@ -285,6 +349,137 @@ void main() {
         .timeout(const Duration(seconds: 5));
     expect(DriverProcessServing.fromEntryBody(serving.body).run, run);
     expect(logged, isEmpty);
+  });
+
+  group('live text', () {
+    late UserId connecting;
+
+    setUp(() async {
+      await service.close();
+      connecting = myUid;
+      service = await startLogbook(connecting: () => connecting);
+    });
+
+    /// What the driver that shows it hears of a call whose allow lets its
+    /// text out live when [streams] says so, and the call's outcome. The plan
+    /// says `One. `, and once [until] that is heard, [then]. The empty text a
+    /// run starts with is left out: whether it is heard depends on which side
+    /// is quicker.
+    Future<(List<String>, Entry)> heardOf(
+      List<Object> then, {
+      required bool streams,
+      required Future<void> Function(Future<void> heard) until,
+    }) async {
+      await allowedCall('Hi', after: await startTrajectory(), streams: streams);
+      final [call] = await firstOf(FlightDirectorDecisionOnAction.kind);
+      final permission = await write(
+        FlightDirectorDecisionOnAction.kind,
+        DecisionBody(
+          call.id,
+          AllowHead(
+            xflowDriver,
+            DateTime.utc(2099),
+            reads: const {},
+            liveText: true,
+          ),
+          utf8.encode('where it goes'),
+        ).encode(),
+      );
+      connecting = xflowUser;
+      await write(
+        Kind.take,
+        TakeBody(xflowUser, TakeNonce.generate()).encode(),
+        after: permission,
+      );
+      final heard = <String>[];
+      final listening = Completer<void>();
+      final first = Completer<void>();
+      final ended = reader.listenForLiveText(permission).forEach((item) {
+        switch (item) {
+          case ListeningForLiveText():
+            listening.complete();
+          case LiveTextArrived(:final text):
+            if (heard.isEmpty && text.text.isEmpty) return;
+            heard.add(text.text);
+            if (!first.isCompleted) first.complete();
+          case LiveTextEnded():
+            heard.add('ended');
+        }
+      });
+      await listening.future;
+      connecting = myUid;
+
+      begins = sse([
+        {'type': 'response.output_text.delta', 'delta': 'One. '},
+      ]);
+      untilRead = () => until(first.future);
+      answer = (_) => sse(then);
+      final takeLoop = takeLoopOfAllowedModelCalls(
+        entries: ModelCallTakeEntries(chatGptDriver, run, myUid, fail),
+        subscribe: reader.subscribe,
+        write: writer.write,
+        passLiveText: writer.passLiveText,
+        get: reader.get,
+        ask: asksThrough(plans()),
+        log: fail,
+        onProblem: (p) => fail('$p'),
+      );
+      final running = takeLoop.run();
+      final [outcome] = await firstOf(Kind.outcomeOfProposedAction)
+          .timeout(const Duration(seconds: 15));
+      await ended.timeout(const Duration(seconds: 5));
+      await takeLoop.close();
+      await running;
+      return (heard, outcome);
+    }
+
+    final whole = [
+      {'type': 'response.output_text.delta', 'delta': 'Two.'},
+      {
+        'type': 'response.completed',
+        'response': {
+          'output': [said('One. Two.')],
+        },
+      },
+    ];
+
+    test('is heard while the plan is still answering', () async {
+      final (heard, outcome) = await heardOf(
+        whole,
+        streams: true,
+        until: (heard) => heard,
+      );
+      expect(heard.first, 'One. ');
+      expect(heard.last, 'ended');
+      expect(utf8.decode(outcome.body), contains('One. Two.'));
+    });
+
+    test('is taken back when the plan fails partway', () async {
+      final (heard, outcome) = await heardOf(
+        [
+          {
+            'type': 'response.failed',
+            'response': {
+              'error': {'code': 'server_error', 'message': 'overloaded'},
+            },
+          },
+        ],
+        streams: true,
+        until: (heard) => heard,
+      );
+      expect(heard, ['One. ', '', 'ended']);
+      expect(utf8.decode(outcome.body), contains('overloaded'));
+    });
+
+    test('is not sent when the allow does not say so', () async {
+      final (heard, outcome) = await heardOf(
+        whole,
+        streams: false,
+        until: (_) => Future.delayed(const Duration(milliseconds: 200)),
+      );
+      expect(heard, ['ended']);
+      expect(utf8.decode(outcome.body), contains('One. Two.'));
+    });
   });
 
   group('text from the plan that JSON can\'t carry', () {
@@ -335,11 +530,13 @@ void main() {
                 },
               ]);
         final takeLoop = takeLoopOfAllowedModelCalls(
-          entries: ModelCallTakeEntries(run, myUid, (_) {}),
+          entries: ModelCallTakeEntries(chatGptDriver, run, myUid, (_) {}),
           subscribe: reader.subscribe,
           write: writer.write,
+          passLiveText: writer.passLiveText,
           get: reader.get,
-          plans: plans(),
+          ask: asksThrough(plans()),
+          log: fail,
           onProblem: (p) => fail('$p'),
         );
         final running = takeLoop.run();
@@ -371,7 +568,7 @@ void main() {
         'and the loop goes on', () async {
       final problems = <TakeLoopProblem>[];
       final takeLoop = DriverUnitTakeLoop<ModelCallToTake, ModelOutput>(
-        entries: ModelCallTakeEntries(run, myUid, (_) {}),
+        entries: ModelCallTakeEntries(chatGptDriver, run, myUid, (_) {}),
         subscribe: reader.subscribe,
         write: writer.write,
         perform: (_) async =>

@@ -26,14 +26,14 @@ Future<File> freshSocket() async {
 /// in, then one JSON line per message until the finished one. A caller the
 /// driver hangs up on, which may happen before the call is even written,
 /// gets null.
-Future<(Outcome<ModelOutput>?, List<ModelTextArriving>)> callOverSocket(
+Future<(Outcome<ModelOutput>?, List<String>)> callOverSocket(
   File socket,
   Account account,
   ModelName model,
   String systemPrompt,
   String request,
 ) async {
-  final reported = <ModelTextArriving>[];
+  final reported = <String>[];
   try {
     final s = await Socket.connect(
       InternetAddress(socket.path, type: InternetAddressType.unix),
@@ -55,8 +55,8 @@ Future<(Outcome<ModelOutput>?, List<ModelTextArriving>)> callOverSocket(
     await for (final line
         in utf8.decoder.bind(s).transform(const LineSplitter())) {
       switch (SocketAnswerLine.fromJson(jsonDecode(line))) {
-        case ReplyPieceLine(:final piece):
-          reported.add(piece);
+        case ReplyPieceLine(:final text):
+          reported.add(text);
         case OutcomeLine(:final outcome):
           return (outcome, reported);
       }
